@@ -18,6 +18,10 @@ An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboa
 
 ![Hourly Temp/UV Starry-Sky Chart](docs/screenshots/05-temp-uv-sky-zoom.png)
 
+**Get Around — Configurable 4-Destination Drive Times** *(auto-updates every 30 min, 7 AM–8 PM, with custom icons/logos in gitignored `config/commute.yaml`)*:
+
+![Get Around Drive Times](docs/screenshots/06-get-around-commute-zoom.png)
+
 ## Architecture
 
 - **Decoupled HMI + Edge Compute:** Headless Raspberry Pi 5 runs Docker Compose (`eclipse-mosquitto` + `fastapi` hub) on local LAN; iPad Pro loads the zero-CDN PWA in Guided Access kiosk mode with automatic reload on new deploys (`boot_id` + `Cache-Control: no-store`).
