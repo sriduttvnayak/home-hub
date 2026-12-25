@@ -5,6 +5,7 @@ import asyncio
 import gzip
 import json
 import logging
+import os
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
+
+# Ensure tests never try to write to root-owned /data on CI runners or laptops
+_TEST_TMP_DIR = Path(tempfile.mkdtemp(prefix="home-hub-test-"))
+os.environ.setdefault("DB_PATH", str(_TEST_TMP_DIR / "hub.db"))
+os.environ.setdefault("CACHE_DIR", str(_TEST_TMP_DIR / "cache"))
+os.environ.setdefault("BACKUP_DIR", str(_TEST_TMP_DIR / "backups"))
+os.environ.setdefault("MQTT_ENABLED", "false")
 
 # Ensure hub/ is importable as `app.*`
 REPO_ROOT = Path(__file__).resolve().parents[1]
