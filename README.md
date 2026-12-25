@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sriduttvnayak/home-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/sriduttvnayak/home-hub/actions/workflows/ci.yml)
 
-An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard (**Family · Around · RobOps**) to a repurposed **USB-C iPad Pro** while ingesting local sensor telemetry over **MQTT + SQLite (WAL mode)**.
+An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard (**Family · Around · Ops-Center**) to a repurposed **USB-C iPad Pro** while ingesting local sensor telemetry over **MQTT + SQLite (WAL mode)**.
 
 ## Screenshots *(Demo Data)*
 
@@ -10,9 +10,9 @@ An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboa
 |---|---|
 | ![Family 3-Day View](docs/screenshots/01-family-3day.png) | ![Family Today & Markets](docs/screenshots/02-family-today-markets.png) |
 
-| Around — Wind Map, AQI, Commute & Starry-Sky Charts | RobOps — MQTT Pond Telemetry & Winix Air Quality |
+| Around — Wind Map, AQI, Commute & Starry-Sky Charts | Ops-Center — MQTT Pond Telemetry & Winix Air Quality |
 |---|---|
-| ![Around Tab](docs/screenshots/03-around-weather-commute.png) | ![RobOps Tab](docs/screenshots/04-robops-telemetry.png) |
+| ![Around Tab](docs/screenshots/03-around-weather-commute.png) | ![Ops-Center Tab](docs/screenshots/04-robops-telemetry.png) |
 
 **Hourly Temp/UV & Living Sky-Phase Detail** *(daylight → golden hour → twilight → starry night with real-time moon phase & shooting stars)*:
 
@@ -27,7 +27,7 @@ An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboa
 - **Decoupled HMI + Edge Compute:** Headless Raspberry Pi 5 runs Docker Compose (`eclipse-mosquitto` + `fastapi` hub) on local LAN; iPad Pro loads the zero-CDN PWA in Guided Access kiosk mode with automatic reload on new deploys (`boot_id` + `Cache-Control: no-store`).
 - **Family Tab:** Hub-side aggregation of **Google Calendar** and **Apple iCloud** feeds (`.ics` + CalDAV) with cross-calendar deduplication, `3 Days` / `5 Days` / `Today` views, embedded daily forecast/UV/wind, live **Markets** (US holiday & early-close guarded), **Winix C545** live air quality & filter life, and a 2-row **Pi 5 Hardware Health** header (`CPU Temp/Load, RAM, Uptime, Disk, Fan RPM, Wi-Fi %, Undervoltage`).
 - **Around Tab:** Live **Windy NOAA HRRR** Clouds & Wind map, **US AQI** card, configurable **Get Around** driving-time tiles (7 AM–8 PM auto-refresh), 6-day high-contrast local forecast, and **Temp/UV + living sky-phase charts** (daylight, dawn/dusk, twilight, starry night with real-time astronomical moon phase) for your primary & optional secondary city.
-- **RobOps Tab:** MQTT + SQLite WAL telemetry pipeline for backyard sensors with 24h/7d inline SVG charts, hardware-fault vs. water-quality separation, `SIM` test mode, and Winix purifier diagnostics.
+- **Ops-Center Tab:** MQTT + SQLite WAL telemetry pipeline for backyard sensors with 24h/7d inline SVG charts, hardware-fault vs. water-quality separation, `SIM` test mode, and Winix purifier diagnostics.
 - **Privacy by Default:** All personal credentials, locations, calendars, commute destinations, custom logos, and stock watchlists live exclusively in **gitignored** local files (`.env`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/logos/`).
 
 ## Quick Start (Raspberry Pi 5)
