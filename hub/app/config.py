@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import List, Optional
+
+import yaml
+from pydantic import BaseModel, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class CalendarSource(BaseModel):
+    id: str
+    name: str
+    owner: str
+    color: str = "#38bdf8"
+    type: str = "ics"  # "ics" | "caldav"
+    url: str = ""
+    username: Optional[str] = None
+    password: Optional[str] = None
+    calendar_name: Optional[str] = None  # Optional filter for CalDAV multi-calendar accounts
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    hub_name: str = "Home Hub"
+    timezone: str = "America/Los_Angeles"
+
+    # Storage
+    db_path: str = "/data/hub.db"
+    backup_dir: str = "/data/backups"
+    cache_dir: str = "/data/cache"
+    calendars_file: str = "/config/calendars.yaml"
+
+    # MQTT (ADR-002 / PRD-01)
+    mqtt_enabled: bool = True
+    mqtt_host: str = "mosquitto"
+    mqtt_port: int = 1883
+    mqtt_username: str = ""
+    mqtt_password: str = ""
+    pond_stale_minutes: int = 30
+
+    # Weather (Open-Meteo — no API key required)
+    weather_location_name: str = "My City"
+    weather_lat: float = 37.7749
+    weather_lon: float = -122.4194
+    weather_units: str = "fahrenheit"  # "fahrenheit" | "celsius"
+
+    # Refresh cadence (seconds)
+    calendar_refresh_seconds: int = 420  # 7 min (PRD-01: 5–10 min)
+    weather_refresh_seconds: int = 900   # 15 min
+    winix_refresh_seconds: int = 900     # 15 min
+
+    # Winix Smart Air Purifiers (optional — set in .env)
+    winix_username: str = ""
+    winix_password: str = ""
+    winix_max_filter_hours: int = 6480   # 9 months rated HEPA life (24h * 270d)
+    winix_warn_pct: int = 20
+    winix_critical_pct: int = 10
+
+    # Kiosk night mode & hygiene (ADR-004 / PRD-01)
+    night_start_hour: int = 22  # 10:00 PM
+    night_end_hour: int = 6     # 6:00 AM
+    reload_hour: int = 3        # 3:00 AM silent Safari reload
+
+    def load_calendar_sources(self) -> List[CalendarSource]:
+        path = Path(self.calendars_file)
+        if not path.exists():
+            return []
+        try:
+            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except Exception:
+            return []
+        items = raw.get("calendars", []) if isinstance(raw, dict) else []
+        sources: List[CalendarSource] = []
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                continue
+            if not item.get("enabled", True):
+                continue
+            item.setdefault("id", f"cal-{idx + 1}")
+            item.setdefault("name", item.get("owner", f"Calendar {idx + 1}"))
+            item.setdefault("owner", item.get("name", "Family"))
+            sources.append(CalendarSource(**item))
+        return sources
+
+
+settings = Settings()
