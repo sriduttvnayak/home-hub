@@ -80,6 +80,12 @@ class MQTTWorker:
         info = self._client.publish(topic, json.dumps(payload), qos=1, retain=retain)
         return info.rc == mqtt.MQTT_ERR_SUCCESS
 
+    def clear_retained(self, topic: str) -> bool:
+        if not self._client or not self.connected:
+            return False
+        info = self._client.publish(topic, b"", qos=1, retain=True)
+        return info.rc == mqtt.MQTT_ERR_SUCCESS
+
     def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
         if reason_code == 0:
             self.connected = True
@@ -98,6 +104,9 @@ class MQTTWorker:
             logger.warning("Unexpected MQTT disconnect (%s); auto-reconnecting...", reason_code)
 
     def _on_message(self, client, userdata, msg: mqtt.MQTTMessage) -> None:
+        # Empty 0-byte payload is standard MQTT retained-message clear — ignore silently
+        if not msg.payload:
+            return
         try:
             payload = json.loads(msg.payload.decode("utf-8"))
         except Exception as exc:

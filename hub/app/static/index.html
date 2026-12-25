@@ -45,6 +45,9 @@
         <button id="tab-btn-family" class="tab-btn active" role="tab" aria-selected="true" data-tab="family">
           Family
         </button>
+        <button id="tab-btn-around" class="tab-btn" role="tab" aria-selected="false" data-tab="around">
+          Around
+        </button>
         <button id="tab-btn-robops" class="tab-btn" role="tab" aria-selected="false" data-tab="robops">
           <span>RobOps</span>
           <span id="robops-tab-dot" class="status-dot dot-muted"></span>
@@ -165,14 +168,123 @@
       </div>
     </main>
 
-    <!-- TAB 2: ROBOPS & BACKYARD TELEMETRY -->
+    <!-- TAB 2: AROUND (Weather Map, UV/Temp Chart, AQI, 6-Day Forecast, Get Around) -->
+    <main id="view-around" class="view" role="tabpanel">
+      <div class="around-grid">
+        <!-- Row 1, Left: Windy Clouds & Wind Map -->
+        <section class="card around-map-card">
+          <div class="card-header">
+            <div class="map-head-left">
+              <span class="card-title">Clouds &amp; Wind Map</span>
+              <span id="around-home-wind" class="badge badge-info">Home Wind --</span>
+            </div>
+            <div class="seg-mini">
+              <button class="seg-btn active" data-windy="wind">Wind</button>
+              <button class="seg-btn" data-windy="clouds">Clouds</button>
+              <button class="seg-btn" data-windy="rain">Rain</button>
+            </div>
+          </div>
+          <div class="windy-wrap">
+            <iframe
+              id="windy-iframe"
+              class="windy-iframe"
+              title="Live Clouds and Wind Map"
+              loading="lazy"
+              frameborder="0"
+            ></iframe>
+          </div>
+        </section>
+
+        <!-- Row 1, Right: Current AQI + Get Around + 6-Day Forecast -->
+        <div class="around-right-top">
+          <div class="around-top-pair">
+            <section class="card aqi-card">
+              <div class="card-header">
+                <span class="card-title">US AQI</span>
+                <span id="around-aqi-badge" class="badge badge-muted">--</span>
+              </div>
+              <div class="aqi-hero">
+                <span id="around-aqi-num" class="aqi-num">--</span>
+                <div class="aqi-sub-grid">
+                  <div class="aqi-stat"><span class="aqi-k">PM2.5</span><span class="aqi-v" id="around-pm25">--</span></div>
+                  <div class="aqi-stat"><span class="aqi-k">PM10</span><span class="aqi-v" id="around-pm10">--</span></div>
+                  <div class="aqi-stat"><span class="aqi-k">Ozone</span><span class="aqi-v" id="around-o3">--</span></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="card commute-card">
+              <div class="card-header">
+                <div class="commute-head-left">
+                  <span class="tesla-badge" title="Get Around" aria-label="Get Around">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9"/>
+                      <circle cx="12" cy="12" r="2.2" fill="#38bdf8" stroke="#38bdf8"/>
+                      <path d="M3.5 10.5h6.2M14.3 10.5h6.2M12 14.2V21"/>
+                    </svg>
+                  </span>
+                  <span id="commute-sync-label" class="meta-dim"></span>
+                </div>
+                <button id="btn-commute-refresh" class="icon-btn-xs" title="Refresh Driving Times" aria-label="Refresh Driving Times">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                  </svg>
+                </button>
+              </div>
+              <div id="commute-list" class="commute-list">
+                <div class="meta-dim">Loading driving times…</div>
+              </div>
+            </section>
+          </div>
+
+          <section class="card around-forecast-card">
+            <div class="card-header">
+              <span class="card-title">Local Forecast · Today &amp; Next 5 Days</span>
+              <span id="around-wx-loc" class="meta-dim">My City</span>
+            </div>
+            <div id="around-forecast-list" class="around-forecast-list"></div>
+          </section>
+        </div>
+
+        <!-- Row 2, Left: Primary City Hourly Temp / UV Chart -->
+        <section class="card around-chart-card">
+          <div class="card-header">
+            <div class="map-head-left">
+              <span id="around-uv-title" class="card-title">My City</span>
+              <span id="around-uv-summary" class="badge badge-muted">--</span>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-swatch swatch-temp"></span>Temp</span>
+              <span class="legend-item"><span class="legend-swatch swatch-uv"></span>UV Index</span>
+            </div>
+          </div>
+          <div id="around-uv-temp-chart" class="around-chart-wrap"></div>
+        </section>
+
+        <!-- Row 2, Right: Secondary City Hourly Temp / UV Chart + Next 4 Days -->
+        <section id="secondary-city-card" class="card blr-card">
+          <div class="card-header">
+            <div class="map-head-left">
+              <span id="secondary-city-title" class="card-title">Secondary City</span>
+              <span id="blr-ist-clock" class="badge badge-muted">--:--</span>
+              <span id="blr-uv-summary" class="badge badge-info">--</span>
+            </div>
+            <span id="blr-aqi-badge" class="badge badge-muted">AQI --</span>
+          </div>
+          <div id="blr-uv-temp-chart" class="blr-chart-wrap"></div>
+          <div id="blr-daily" class="blr-daily"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- TAB 3: ROBOPS & BACKYARD TELEMETRY -->
     <main id="view-robops" class="view" role="tabpanel">
       <!-- Pond Status & Health Strip -->
       <section class="card pond-hero">
         <div class="pond-hero-top">
           <div class="pond-title-row">
             <h2 class="section-heading">Node 02 · Backyard Pond Sensor</h2>
-            <span id="pond-status-badge" class="badge badge-muted">Waiting for Data</span>
+            <span id="pond-status-badge" class="badge badge-muted">TBD · Placeholder</span>
             <span id="pond-sim-badge" class="badge badge-sim hidden">SIM</span>
             <span id="pond-water-alert-badge" class="badge badge-ok hidden">Water OK</span>
           </div>

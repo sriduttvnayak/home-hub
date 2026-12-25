@@ -1,13 +1,14 @@
-# Home Robotics Hub (Phase 1 — Display & Telemetry Control Plane)
+# Home Hub — Raspberry Pi 5 Display & Telemetry Control Plane
 
-An always-on **Raspberry Pi 5 (8GB)** edge hub serving a two-tab kiosk dashboard to a repurposed **USB-C iPad Pro** while ingesting backyard sensor telemetry over **MQTT + SQLite (WAL mode)**.
+An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard (**Family · Around · RobOps**) to a repurposed **USB-C iPad Pro** while ingesting local sensor telemetry over **MQTT + SQLite (WAL mode)**.
 
-## Architecture (Phase 1)
+## Architecture
 
-- **Decoupled HMI + Edge Compute:** Headless Raspberry Pi 5 runs Docker Compose (`eclipse-mosquitto` + `fastapi` hub) on local LAN; iPad Pro loads the zero-CDN PWA in Guided Access kiosk mode.
-- **Family Tab (Default):** Hub-side aggregation of multiple **Google Calendar** and **Apple iCloud** feeds (`.ics` + CalDAV) with cross-calendar event deduplication, per-person color coding, and zero-key **Open-Meteo** local weather.
-- **RobOps Tab:** Live backyard Pond Sensor metrics (**pH, TDS, Turbidity, Water Temp**) with 24h/7d inline SVG trend charts, `Online / Stale / Safe Mode / Offline` health tracking, strict **hardware-fault vs. water-quality separation**, `SIM` payload badging, **Winix Smart air purifier filter life & air quality**, and reserved Phase 2/4 node tiles.
-- **24/7 Kiosk Hygiene:** Automated **10 PM–6 AM** pure-black night screen (tap to peek 15s, zero morning unlock), **3:00 AM** silent Safari page reload, `"Hub Offline — Last Updated"` auto-retry banner, and nightly compressed SQLite backups.
+- **Decoupled HMI + Edge Compute:** Headless Raspberry Pi 5 runs Docker Compose (`eclipse-mosquitto` + `fastapi` hub) on local LAN; iPad Pro loads the zero-CDN PWA in Guided Access kiosk mode with automatic reload on new deploys (`boot_id` + `Cache-Control: no-store`).
+- **Family Tab:** Hub-side aggregation of **Google Calendar** and **Apple iCloud** feeds (`.ics` + CalDAV) with cross-calendar deduplication, `3 Days` / `5 Days` / `Today` views, embedded daily forecast/UV/wind, live **Markets** (US holiday & early-close guarded), **Winix C545** live air quality & filter life, and a 2-row **Pi 5 Hardware Health** header (`CPU Temp/Load, RAM, Uptime, Disk, Fan RPM, Wi-Fi %, Undervoltage`).
+- **Around Tab:** Live **Windy NOAA HRRR** Clouds & Wind map, **US AQI** card, configurable **Get Around** driving-time tiles (7 AM–8 PM auto-refresh), 6-day high-contrast local forecast, and **Temp/UV + living sky-phase charts** (daylight, dawn/dusk, twilight, starry night with real-time astronomical moon phase) for your primary & optional secondary city.
+- **RobOps Tab:** MQTT + SQLite WAL telemetry pipeline for backyard sensors with 24h/7d inline SVG charts, hardware-fault vs. water-quality separation, `SIM` test mode, and Winix purifier diagnostics.
+- **Privacy by Default:** All personal credentials, locations, calendars, commute destinations, custom logos, and stock watchlists live exclusively in **gitignored** local files (`.env`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/logos/`).
 
 ## Quick Start (Raspberry Pi 5)
 
@@ -15,35 +16,28 @@ An always-on **Raspberry Pi 5 (8GB)** edge hub serving a two-tab kiosk dashboard
    ```bash
    ssh <user>@<pi-host> 'bash -s' < scripts/pi-harden.sh
    ```
-   *(Reboot once after Docker install so your user's `docker` group and `dtoverlay=disable-bt` take effect.)*
+   *(Reboot once after Docker install so your user's `docker` group and headless `config.txt` tweaks take effect.)*
 
 2. **Deploy from your laptop:**
    ```bash
    ./scripts/deploy-to-pi.sh <user>@<pi-host>
    ```
 
-3. **Configure your calendars on the Pi:**
+3. **Configure your private local files on the Pi** (all gitignored & preserved across deploys):
    ```bash
    ssh <user>@<pi-host>
    cd ~/home-robotics-hub
-   cp config/calendars.example.yaml config/calendars.yaml
-   nano config/calendars.yaml   # paste Google secret .ics / iCloud feeds
+   cp .env.example .env && chmod 600 .env
+   cp config/calendars.example.yaml config/calendars.yaml && chmod 600 config/calendars.yaml
+   cp config/commute.example.yaml config/commute.yaml && chmod 600 config/commute.yaml
+   cp config/stocks.example.yaml config/stocks.yaml && chmod 600 config/stocks.yaml
    ```
-   Click the refresh icon on the Family tab (or wait up to 7 minutes for auto-sync).
+   Edit those files with your hub name, primary/secondary city coordinates, `.ics` feeds, destinations (optional PNG logos go in `config/logos/`), and stock tickers, then run `docker compose up -d hub`.
 
-4. **Enable Winix Smart Filter Status (optional):**
-   Add your Winix Smart credentials to `~/home-robotics-hub/.env` on the Pi:
+4. **Run the regression test suite:**
    ```bash
-   WINIX_USERNAME="you@example.com"
-   WINIX_PASSWORD="your-password"
-   ```
-   Then restart the hub (`docker compose up -d hub`) — filter life % (`A21`), hours used, and live air quality refresh automatically every 15 minutes (or trigger immediately via `./scripts/check-winix.sh http://<pi-ip>:8080`).
-
-5. **Test the RobOps telemetry pipeline immediately (SIM mode):**
-   ```bash
-   ./scripts/sim-pond.sh seed24h http://<pi-ip>:8080
-   ./scripts/sim-pond.sh fault   http://<pi-ip>:8080
-   ./scripts/sim-pond.sh clear   http://<pi-ip>:8080
+   docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
+     python -m unittest discover -s /repo/tests -v
    ```
 
 ## Canonical MQTT Schemas

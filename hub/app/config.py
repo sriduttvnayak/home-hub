@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     backup_dir: str = "/data/backups"
     cache_dir: str = "/data/cache"
     calendars_file: str = "/config/calendars.yaml"
+    commute_file: str = "/config/commute.yaml"
+    stocks_file: str = "/config/stocks.yaml"
+    logos_dir: str = "/config/logos"
+    google_maps_api_key: str = ""  # Optional: enables live traffic in Get Around (falls back to free OSRM)
 
     # MQTT (ADR-002 / PRD-01)
     mqtt_enabled: bool = True
@@ -44,11 +48,19 @@ class Settings(BaseSettings):
     mqtt_password: str = ""
     pond_stale_minutes: int = 30
 
-    # Weather (Open-Meteo — no API key required)
+    # Primary Weather (Open-Meteo — no API key required)
     weather_location_name: str = "My City"
     weather_lat: float = 37.7749
     weather_lon: float = -122.4194
     weather_units: str = "fahrenheit"  # "fahrenheit" | "celsius"
+
+    # Secondary City Weather Card (Around tab — set name="" to disable)
+    secondary_city_name: str = "London"
+    secondary_city_lat: float = 51.5072
+    secondary_city_lon: float = -0.1276
+    secondary_city_timezone: str = "Europe/London"
+    secondary_city_tz_abbr: str = "GMT"
+    secondary_city_units: str = "celsius"  # "celsius" | "fahrenheit"
 
     # Refresh cadence (seconds)
     calendar_refresh_seconds: int = 420  # 7 min (PRD-01: 5–10 min)

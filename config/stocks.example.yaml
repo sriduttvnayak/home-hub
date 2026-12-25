@@ -1,0 +1,26 @@
+# Copy to config/stocks.yaml (gitignored) to customize your pinned indices/ETFs,
+# auto-cycling watchlist, and compact right-rail tickers.
+
+pinned:
+  - { symbol: "^IXIC", display: "NASDAQ", name: "Nasdaq" }
+  - { symbol: "^DJI", display: "DOW", name: "Dow Jones" }
+  - { symbol: "^GSPC", display: "S&P 500", name: "S&P 500" }
+  - { symbol: "VTI", display: "VTI", name: "Total US Stock" }
+  - { symbol: "VXUS", display: "VXUS", name: "Intl Stock ETF" }
+  - { symbol: "BND", display: "BND", name: "Total Bond ETF" }
+
+watchlist:
+  - { symbol: "AAPL", display: "AAPL", name: "Apple" }
+  - { symbol: "MSFT", display: "MSFT", name: "Microsoft" }
+  - { symbol: "GOOGL", display: "GOOGL", name: "Alphabet" }
+  - { symbol: "AMZN", display: "AMZN", name: "Amazon" }
+  - { symbol: "NVDA", display: "NVDA", name: "NVIDIA" }
+  - { symbol: "META", display: "META", name: "Meta" }
+
+# Tickers shown in the compact Markets card on the 3-day / 5-day Family rail
+rail_symbols:
+  - "^IXIC"
+  - "^DJI"
+  - "^GSPC"
+  - "VTI"
+  - "VXUS"

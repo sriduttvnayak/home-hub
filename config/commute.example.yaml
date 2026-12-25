@@ -1,0 +1,38 @@
+# Copy to config/commute.yaml (gitignored) and set your home coordinates + destinations.
+# Auto-updates once every 30 minutes between 7:00 AM and 8:00 PM local time (plus manual refresh).
+# Optional tile styling per destination: color, bg, border, logo_url (place PNGs in config/logos/), or logo_svg.
+
+origin:
+  name: "Home"
+  lat: 37.7749
+  lon: -122.4194
+
+destinations:
+  - id: school
+    name: "School"
+    lat: 37.7810
+    lon: -122.4110
+    color: "#a3e635"
+    bg: "linear-gradient(135deg, rgba(82,102,43,0.30) 0%, rgba(24,34,52,0.95) 68%)"
+    border: "rgba(132,165,68,0.40)"
+  - id: office
+    name: "Office"
+    lat: 37.7897
+    lon: -122.3972
+    color: "#38bdf8"
+    bg: "linear-gradient(135deg, rgba(56,189,248,0.18) 0%, rgba(24,34,52,0.95) 68%)"
+    border: "rgba(56,189,248,0.32)"
+  - id: gym
+    name: "Gym"
+    lat: 37.7680
+    lon: -122.4290
+    color: "#4ade80"
+    bg: "linear-gradient(135deg, rgba(34,197,94,0.18) 0%, rgba(24,34,52,0.95) 68%)"
+    border: "rgba(74,222,128,0.32)"
+  - id: grocery
+    name: "Grocery"
+    lat: 37.7625
+    lon: -122.4140
+    color: "#f43f5e"
+    bg: "linear-gradient(135deg, rgba(244,63,94,0.18) 0%, rgba(24,34,52,0.95) 68%)"
+    border: "rgba(244,63,94,0.32)"
