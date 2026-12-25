@@ -1212,7 +1212,7 @@
       const fanHtml = buildFanMeterHtml(d);
       const plasmaHtml = buildPlasmaHtml(d);
 
-      // Detailed card in RobOps tab
+      // Detailed card in Ops-Center tab
       const card = document.createElement("div");
       card.className = "winix-card";
       card.innerHTML = `
