@@ -1,5 +1,7 @@
 # Home Hub — Raspberry Pi 5 Display & Telemetry Control Plane
 
+[![CI](https://github.com/sriduttvnayak/home-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/sriduttvnayak/home-hub/actions/workflows/ci.yml)
+
 An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard (**Family · Around · RobOps**) to a repurposed **USB-C iPad Pro** while ingesting local sensor telemetry over **MQTT + SQLite (WAL mode)**.
 
 ## Architecture
