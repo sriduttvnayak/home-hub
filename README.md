@@ -4,6 +4,16 @@
 
 An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard (**Family · Around · RobOps**) to a repurposed **USB-C iPad Pro** while ingesting local sensor telemetry over **MQTT + SQLite (WAL mode)**.
 
+## Screenshots *(Demo Data)*
+
+| Family — 3-Day Glance View | Family — Today & Live Markets |
+|---|---|
+| ![Family 3-Day View](docs/screenshots/01-family-3day.png) | ![Family Today & Markets](docs/screenshots/02-family-today-markets.png) |
+
+| Around — Wind Map, AQI, Commute & Starry-Sky Charts | RobOps — MQTT Pond Telemetry & Winix Air Quality |
+|---|---|
+| ![Around Tab](docs/screenshots/03-around-weather-commute.png) | ![RobOps Tab](docs/screenshots/04-robops-telemetry.png) |
+
 ## Architecture
 
 - **Decoupled HMI + Edge Compute:** Headless Raspberry Pi 5 runs Docker Compose (`eclipse-mosquitto` + `fastapi` hub) on local LAN; iPad Pro loads the zero-CDN PWA in Guided Access kiosk mode with automatic reload on new deploys (`boot_id` + `Cache-Control: no-store`).
