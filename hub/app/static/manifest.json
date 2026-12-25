@@ -1,0 +1,9 @@
+{
+  "name": "Home Hub",
+  "short_name": "Home Hub",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#0b0f17"
+}

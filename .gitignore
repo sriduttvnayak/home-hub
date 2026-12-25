@@ -1,0 +1,10 @@
+.env
+config/calendars.yaml
+config/commute.yaml
+config/stocks.yaml
+config/logos/
+data/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

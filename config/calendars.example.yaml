@@ -1,0 +1,46 @@
+# Copy to config/calendars.yaml (gitignored) and add your read-only calendar feeds.
+# The Hub fetches all enabled feeds every 7 minutes, merges them, deduplicates shared
+# events across people, and serves one color-coded Skylight-style view.
+
+calendars:
+  # --- Example 1: Google Calendar (Secret address in iCal format) ---
+  # Google Calendar -> Settings -> [Your Calendar] -> Integrate calendar -> Secret address in iCal format
+  - id: person-a-google
+    name: "Person A (Google)"
+    owner: "Person A"
+    color: "#38bdf8"
+    type: ics
+    url: "https://calendar.google.com/calendar/ical/REPLACE_ME/basic.ics"
+    enabled: false
+
+  # --- Example 2: Apple iCloud Calendar (Public read-only webcal link) ---
+  # iCloud.com Calendar -> Share icon -> Public Calendar -> Copy Link (webcal:// auto-converted to https://)
+  - id: person-b-icloud-ics
+    name: "Person B (iCloud)"
+    owner: "Person B"
+    color: "#c084fc"
+    type: ics
+    url: "webcal://p01-caldav.icloud.com/published/2/REPLACE_ME"
+    enabled: false
+
+  # --- Example 3: Apple iCloud Calendar (Private CalDAV with App-Specific Password) ---
+  # Generate an app-specific password at https://account.apple.com
+  - id: person-b-icloud-caldav
+    name: "Person B (iCloud Private)"
+    owner: "Person B"
+    color: "#c084fc"
+    type: caldav
+    url: "https://caldav.icloud.com"
+    username: "your-apple-id@icloud.com"
+    password: "xxxx-xxxx-xxxx-xxxx"
+    calendar_name: "Home"   # Optional: omit to include all calendars in the account
+    enabled: false
+
+  # --- Example 4: Shared Family Calendar ---
+  - id: family-shared
+    name: "Family Shared"
+    owner: "Family"
+    color: "#34d399"
+    type: ics
+    url: "https://calendar.google.com/calendar/ical/REPLACE_ME/basic.ics"
+    enabled: false
