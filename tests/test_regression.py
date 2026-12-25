@@ -306,6 +306,7 @@ class TestStaticAssetsAndLogHygiene(unittest.TestCase):
         self.assertIn("getMoonPhaseInfo", js)
         self.assertIn("renderMoonSvg", js)
         self.assertIn("TBD · Placeholder", js)
+        self.assertIn("function escapeHtml(", js)
 
         # Ensure httpx logger is silenced so private .ics URLs never leak in logs
         import app.main  # noqa: F401
