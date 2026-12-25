@@ -1,0 +1,38 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: hub-mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config:ro
+      - ./data/mosquitto:/mosquitto/data
+      - ./data/mosquitto-log:/mosquitto/log
+
+  hub:
+    build:
+      context: ./hub
+      dockerfile: Dockerfile
+    container_name: hub-display
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    ports:
+      - "${HUB_PORT:-8080}:8080"
+    env_file:
+      - .env
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+      - DB_PATH=/data/hub.db
+      - BACKUP_DIR=/data/backups
+      - CACHE_DIR=/data/cache
+      - CALENDARS_FILE=/config/calendars.yaml
+    volumes:
+      - ./data/hub:/data
+      - ./config:/config:ro
+      - /sys/class/thermal:/sys/class/thermal:ro
+      - /sys/class/hwmon:/sys/class/hwmon:ro
+      - /sys/devices:/sys/devices:ro
+      - /proc/1/net:/host/proc_net:ro

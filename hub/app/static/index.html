@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Home Hub" />
+  <meta name="theme-color" content="#0b0f17" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+  <title>Home Hub</title>
+</head>
+<body>
+  <!-- Hub Offline Banner (PRD-01 Failure Mode) -->
+  <div id="offline-banner" class="offline-banner hidden" role="alert">
+    <span class="pulse-dot dot-danger"></span>
+    <span id="offline-banner-text">Hub Offline — Reconnecting…</span>
+  </div>
+
+  <!-- App Shell -->
+  <div class="app-shell">
+    <!-- Persistent Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="clock-block">
+          <div id="clock-time" class="clock-time">--:--</div>
+          <div id="clock-date" class="clock-date">Loading…</div>
+        </div>
+        <div id="header-weather" class="weather-pill" title="Local Weather & Next 1/2/4/8/12h">
+          <div class="weather-now">
+            <span id="weather-icon" class="weather-icon"></span>
+            <div class="weather-meta">
+              <span id="weather-temp" class="weather-temp">--°</span>
+              <span id="weather-desc" class="weather-desc">--</span>
+            </div>
+          </div>
+          <div class="weather-divider"></div>
+          <div id="weather-hourly-strip" class="weather-hourly-strip"></div>
+        </div>
+      </div>
+
+      <!-- Instant <150ms Tab Switcher -->
+      <nav class="tab-switcher" role="tablist" aria-label="Dashboard Views">
+        <button id="tab-btn-family" class="tab-btn active" role="tab" aria-selected="true" data-tab="family">
+          Family
+        </button>
+        <button id="tab-btn-robops" class="tab-btn" role="tab" aria-selected="false" data-tab="robops">
+          <span>RobOps</span>
+          <span id="robops-tab-dot" class="status-dot dot-muted"></span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <div id="hub-status-pill" class="hub-health-card" title="Raspberry Pi 5 Health">
+          <div class="hub-chip-wrap">
+            <svg class="hub-chip-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2.5"/>
+              <rect x="9.5" y="9.5" width="5" height="5" rx="1"/>
+              <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
+            </svg>
+            <span id="hub-conn-dot" class="hub-chip-dot status-dot dot-ok"></span>
+          </div>
+          <div class="hub-health-rows">
+            <div class="hub-health-metrics">
+              <span id="hub-cpu-temp">--°C</span>
+              <span class="hub-sep">·</span>
+              <span id="hub-cpu-load">CPU --%</span>
+              <span class="hub-sep">·</span>
+              <span id="hub-ram-used">RAM --%</span>
+              <span class="hub-sep">·</span>
+              <span id="hub-uptime">Up --</span>
+            </div>
+            <div class="hub-health-metrics hub-health-row2">
+              <span id="hub-disk-used">Disk --%</span>
+              <span class="hub-sep">·</span>
+              <span id="hub-fan-rpm">Fan --</span>
+              <span class="hub-sep">·</span>
+              <span id="hub-wifi-rssi">Wi-Fi --</span>
+              <span class="hub-sep">·</span>
+              <span id="hub-power-flag" class="pwr-ok">PWR OK</span>
+            </div>
+          </div>
+        </div>
+        <button id="btn-night-preview" class="icon-btn" title="Pure-Black Night Screen" aria-label="Night Screen">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- TAB 1: FAMILY CALENDAR (Skylight / Cozyla Style) -->
+    <main id="view-family" class="view active" role="tabpanel">
+      <div class="subbar">
+        <div class="filter-group" id="person-filters">
+          <button class="chip active" data-person="ALL">All</button>
+        </div>
+        <div class="subbar-right">
+          <span id="calendar-demo-badge" class="badge badge-info hidden">Demo Mode · Add feeds in config/calendars.yaml</span>
+          <span id="calendar-sync-label" class="meta-dim"></span>
+          <div class="seg-mini">
+            <button class="seg-btn" data-calmode="5day">5 Days</button>
+            <button class="seg-btn active" data-calmode="3day">3 Days</button>
+            <button class="seg-btn" data-calmode="today">Today</button>
+          </div>
+          <button id="btn-cal-refresh" class="icon-btn" title="Refresh Calendars" aria-label="Refresh Calendars">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="family-layout" class="family-layout">
+        <section id="calendar-board" class="calendar-board" aria-label="Family Schedule"></section>
+
+        <aside class="family-rail">
+          <!-- Markets Panel (shown in Today 50/50 split view) -->
+          <div id="today-markets-card" class="card markets-card hidden">
+            <div class="card-header">
+              <div class="markets-head-left">
+                <span class="card-title">Markets</span>
+                <span id="market-state-badge" class="badge badge-muted">Closed</span>
+              </div>
+              <div class="markets-head-right">
+                <span id="markets-sync-label" class="meta-dim"></span>
+                <button id="btn-stocks-refresh" class="icon-btn-xs" title="Refresh Markets" aria-label="Refresh Markets">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="markets-subhead">Indices &amp; Core ETFs</div>
+            <div id="stocks-pinned-grid" class="stocks-grid"></div>
+
+            <div class="markets-cycle-head">
+              <span class="markets-subhead">Watchlist</span>
+              <div id="stocks-cycle-dots" class="cycle-dots" role="tablist" aria-label="Watchlist pages"></div>
+            </div>
+            <div id="stocks-watchlist-grid" class="stocks-grid stocks-grid-3"></div>
+          </div>
+
+          <div class="card rail-card clickable" id="family-winix-glance" role="button" tabindex="0">
+            <div class="card-header">
+              <span class="card-title">Winix Filters</span>
+              <span id="glance-winix-badge" class="badge badge-muted">Setup</span>
+            </div>
+            <div id="glance-winix-list" class="winix-mini-list">
+              <div class="meta-dim">Add Winix credentials in .env</div>
+            </div>
+          </div>
+
+          <!-- Compact Markets Card (shown under Winix in 5-Day view) -->
+          <div id="rail-markets-card" class="card rail-card clickable" role="button" tabindex="0" title="Tap for full Today Markets view">
+            <div class="card-header">
+              <span class="card-title">Markets</span>
+              <span id="rail-market-state" class="badge badge-muted">Closed</span>
+            </div>
+            <div id="rail-markets-list" class="rail-markets-list"></div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- TAB 2: ROBOPS & BACKYARD TELEMETRY -->
+    <main id="view-robops" class="view" role="tabpanel">
+      <!-- Pond Status & Health Strip -->
+      <section class="card pond-hero">
+        <div class="pond-hero-top">
+          <div class="pond-title-row">
+            <h2 class="section-heading">Node 02 · Backyard Pond Sensor</h2>
+            <span id="pond-status-badge" class="badge badge-muted">Waiting for Data</span>
+            <span id="pond-sim-badge" class="badge badge-sim hidden">SIM</span>
+            <span id="pond-water-alert-badge" class="badge badge-ok hidden">Water OK</span>
+          </div>
+          <div class="pond-controls">
+            <div class="seg-mini">
+              <button class="seg-btn active" data-range="24">24h</button>
+              <button class="seg-btn" data-range="168">7d</button>
+            </div>
+            <button id="btn-sim-toggle" class="btn-subtle">Sim Test</button>
+          </div>
+        </div>
+
+        <!-- PRD-01 Fault Separation Banner (Maintenance vs Water Quality) -->
+        <div id="pond-fault-banner" class="fault-banner hidden">
+          <strong>Maintenance Required (Sensor Hardware Fault):</strong>
+          <span id="pond-fault-list"></span>
+        </div>
+
+        <!-- Health Telemetry Strip -->
+        <div class="health-strip">
+          <div class="health-chip"><span class="health-k">Last Heartbeat</span><span class="health-v" id="health-last">--</span></div>
+          <div class="health-chip"><span class="health-k">Wi-Fi RSSI</span><span class="health-v" id="health-rssi">--</span></div>
+          <div class="health-chip"><span class="health-k">Uptime</span><span class="health-v" id="health-uptime">--</span></div>
+          <div class="health-chip"><span class="health-k">24h Delivery</span><span class="health-v" id="health-delivery">--</span></div>
+          <div class="health-chip"><span class="health-k">Reset / Crashes</span><span class="health-v" id="health-reset">--</span></div>
+          <div class="health-chip"><span class="health-k">MQTT Broker</span><span class="health-v" id="health-mqtt">--</span></div>
+        </div>
+
+        <!-- Collapsible Sim Control Bar for Phase 1 Validation -->
+        <div id="sim-drawer" class="sim-drawer hidden">
+          <span class="meta-dim">Inject PRD-01 SIM payload:</span>
+          <button class="chip" data-sim="seed24h">Seed 24h</button>
+          <button class="chip" data-sim="ok">OK</button>
+          <button class="chip" data-sim="warn">Water Warn</button>
+          <button class="chip" data-sim="fault">Probe Fault</button>
+          <button class="chip" data-sim="safe_mode">Safe Mode</button>
+          <button class="chip chip-danger" data-sim="clear">Clear SIM</button>
+        </div>
+      </section>
+
+      <!-- 4 Live Pond Metric Cards + Inline 24h/7d SVG Trend Charts -->
+      <section class="metrics-grid">
+        <article class="card metric-card">
+          <div class="metric-head">
+            <span class="metric-name">pH Level</span>
+            <span class="metric-range" id="range-ph">Target 6.5–8.0</span>
+          </div>
+          <div class="metric-value-row">
+            <span class="metric-value" id="val-ph">--</span>
+            <span class="metric-unit">pH</span>
+          </div>
+          <div class="chart-wrap" id="chart-ph"></div>
+        </article>
+
+        <article class="card metric-card">
+          <div class="metric-head">
+            <span class="metric-name">Water Temp</span>
+            <span class="metric-range" id="range-temp">--</span>
+          </div>
+          <div class="metric-value-row">
+            <span class="metric-value" id="val-temp">--</span>
+            <span class="metric-unit" id="val-temp-f">°C</span>
+          </div>
+          <div class="chart-wrap" id="chart-temp"></div>
+        </article>
+
+        <article class="card metric-card">
+          <div class="metric-head">
+            <span class="metric-name">TDS</span>
+            <span class="metric-range" id="range-tds">Dissolved Solids</span>
+          </div>
+          <div class="metric-value-row">
+            <span class="metric-value" id="val-tds">--</span>
+            <span class="metric-unit">ppm</span>
+          </div>
+          <div class="chart-wrap" id="chart-tds"></div>
+        </article>
+
+        <article class="card metric-card">
+          <div class="metric-head">
+            <span class="metric-name">Turbidity</span>
+            <span class="metric-range" id="range-turb">Clarity</span>
+          </div>
+          <div class="metric-value-row">
+            <span class="metric-value" id="val-turb">--</span>
+            <span class="metric-unit">NTU</span>
+          </div>
+          <div class="chart-wrap" id="chart-turb"></div>
+        </article>
+      </section>
+
+      <!-- Indoor Air · Winix Smart Air Purifiers & Filter Life -->
+      <section class="card winix-section">
+        <div class="pond-hero-top">
+          <div class="pond-title-row">
+            <h2 class="section-heading">Indoor Air · Winix Smart Filters</h2>
+            <span id="winix-summary-badge" class="badge badge-muted">Not Configured</span>
+            <span id="winix-sync-label" class="meta-dim"></span>
+          </div>
+          <div class="pond-controls">
+            <button id="btn-winix-refresh" class="btn-subtle">Refresh Filters</button>
+          </div>
+        </div>
+        <div id="winix-error-banner" class="fault-banner hidden"></div>
+        <div id="winix-grid" class="winix-grid">
+          <div class="meta-dim">Add <code>WINIX_USERNAME</code> and <code>WINIX_PASSWORD</code> to <code>.env</code> on your Pi to pull live filter life &amp; air quality.</div>
+        </div>
+      </section>
+
+      <!-- Reserved Phase 2 & Phase 4 Placeholders (hidden until active) -->
+      <section class="future-grid hidden">
+        <article class="card future-card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Node 03 · Raccoon / Rat Deterrent → Rachio</div>
+              <div class="meta-dim">Edge Vision + R2 / Human Exclusion Safety Gate</div>
+            </div>
+            <span class="badge badge-muted">Phase 2 · Standby</span>
+          </div>
+          <div class="future-body">
+            <div class="future-pill">AI HAT+ (26 TOPS) deferred until 14-day soak passes</div>
+            <button class="btn-disabled" disabled>1-Tap Pause Deterrent (Phase 2)</button>
+          </div>
+        </article>
+
+        <article class="card future-card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Node 04 · Gum Tree Seed Collector Bot</div>
+              <div class="meta-dim">ROS 2 Jazzy + Foxglove Bridge + Hub Vision Offload</div>
+            </div>
+            <span class="badge badge-muted">Phase 4 · Planned</span>
+          </div>
+          <div class="future-body">
+            <div class="future-pill">Sim &amp; MCAP telemetry pipeline enters in Phase 3</div>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Pure-Black 10 PM–6 AM Night Screen Overlay (ADR-004 / PRD-01) -->
+  <div id="night-overlay" class="night-overlay hidden" role="button" tabindex="0" aria-label="Wake Display">
+    <div id="night-clock" class="night-clock"></div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
