@@ -14,6 +14,10 @@ An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboa
 |---|---|
 | ![Around Tab](docs/screenshots/03-around-weather-commute.png) | ![RobOps Tab](docs/screenshots/04-robops-telemetry.png) |
 
+**Hourly Temp/UV & Living Sky-Phase Detail** *(daylight → golden hour → twilight → starry night with real-time moon phase & shooting stars)*:
+
+![Hourly Temp/UV Starry-Sky Chart](docs/screenshots/05-temp-uv-sky-zoom.png)
+
 ## Architecture
 
 - **Decoupled HMI + Edge Compute:** Headless Raspberry Pi 5 runs Docker Compose (`eclipse-mosquitto` + `fastapi` hub) on local LAN; iPad Pro loads the zero-CDN PWA in Guided Access kiosk mode with automatic reload on new deploys (`boot_id` + `Cache-Control: no-store`).
