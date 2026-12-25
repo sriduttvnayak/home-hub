@@ -1285,6 +1285,39 @@
     });
   }
 
+  /* ---------- Render Wyze Smart Plug (iPad 40–70% Cycle) ---------- */
+  function renderPlug(data) {
+    if (!data) return;
+    const badge = $("plug-status-badge");
+    const btnOn = $("btn-plug-on");
+    const btnOff = $("btn-plug-off");
+    if (!badge) return;
+    if (!data.configured) {
+      badge.textContent = "iPad Plug: Unconfigured";
+      badge.className = "badge badge-muted";
+      if (btnOn) btnOn.classList.remove("active");
+      if (btnOff) btnOff.classList.remove("active");
+      return;
+    }
+    const batt = data.battery_pct != null ? ` · ${data.battery_pct}%` : "";
+    if (data.error) {
+      badge.textContent = "iPad Plug: Error";
+      badge.className = "badge badge-warn";
+      badge.title = data.error;
+    } else if (data.is_on === true) {
+      badge.textContent = `iPad Plug: ON${batt}`;
+      badge.className = "badge badge-ok";
+    } else if (data.is_on === false) {
+      badge.textContent = `iPad Plug: OFF${batt}`;
+      badge.className = "badge badge-info";
+    } else {
+      badge.textContent = `iPad Plug: Ready${batt}`;
+      badge.className = "badge badge-muted";
+    }
+    if (btnOn) btnOn.classList.toggle("active", data.is_on === true);
+    if (btnOff) btnOff.classList.toggle("active", data.is_on === false);
+  }
+
   /* ---------- Render Pond State & Health ---------- */
   function renderPondState(data) {
     if (!data) return;
@@ -1521,12 +1554,13 @@
   async function initialLoad() {
     await fetchHealth();
     try {
-      const [calRes, weatherRes, winixRes, stocksRes, commuteRes, pondRes] = await Promise.all([
+      const [calRes, weatherRes, winixRes, stocksRes, commuteRes, plugRes, pondRes] = await Promise.all([
         fetch("/api/calendar"),
         fetch("/api/weather"),
         fetch("/api/winix"),
         fetch("/api/stocks"),
         fetch("/api/commute"),
+        fetch("/api/plug/status"),
         fetch("/api/pond/state"),
       ]);
       if (calRes.ok) renderCalendar(await calRes.json());
@@ -1534,6 +1568,7 @@
       if (winixRes.ok) renderWinix(await winixRes.json());
       if (stocksRes.ok) renderStocks(await stocksRes.json());
       if (commuteRes.ok) renderCommute(await commuteRes.json());
+      if (plugRes.ok) renderPlug(await plugRes.json());
       if (pondRes.ok) renderPondState(await pondRes.json());
     } catch {
       setOnlineState(false);
@@ -1563,6 +1598,7 @@
           renderWinix(msg.data.winix);
           renderStocks(msg.data.stocks);
           renderCommute(msg.data.commute);
+          renderPlug(msg.data.plug);
           renderPondState(msg.data.pond);
         } else if (msg.type === "calendar_update") {
           renderCalendar(msg.data);
@@ -1574,6 +1610,8 @@
           renderStocks(msg.data);
         } else if (msg.type === "commute_update") {
           renderCommute(msg.data);
+        } else if (msg.type === "plug_update") {
+          renderPlug(msg.data);
         } else if (msg.type === "pond_update") {
           renderPondState(msg.data);
           if (state.activeTab === "robops") fetchHistory();
@@ -1614,6 +1652,27 @@
         setOnlineState(false);
       }
     });
+
+    if ($("btn-plug-on")) {
+      $("btn-plug-on").addEventListener("click", async () => {
+        try {
+          const res = await fetch("/api/plug/on?source=dashboard", { method: "POST" });
+          if (res.ok) renderPlug(await res.json());
+        } catch {
+          setOnlineState(false);
+        }
+      });
+    }
+    if ($("btn-plug-off")) {
+      $("btn-plug-off").addEventListener("click", async () => {
+        try {
+          const res = await fetch("/api/plug/off?source=dashboard", { method: "POST" });
+          if (res.ok) renderPlug(await res.json());
+        } catch {
+          setOnlineState(false);
+        }
+      });
+    }
 
     if ($("btn-commute-refresh")) {
       $("btn-commute-refresh").addEventListener("click", async () => {

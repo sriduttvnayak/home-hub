@@ -26,6 +26,7 @@ from .sim_publisher import build_sim_payloads, generate_seed_series
 from .stocks_service import StocksService, compute_us_market_state
 from .weather_service import WeatherService
 from .winix_service import WinixService
+from .wyze_service import WyzePlugService
 
 logging.basicConfig(
     level=logging.INFO,
@@ -177,6 +178,7 @@ weather_service = WeatherService(settings)
 winix_service = WinixService(settings)
 stocks_service = StocksService(settings)
 commute_service = CommuteService(settings)
+wyze_service = WyzePlugService(settings)
 mqtt_worker = MQTTWorker(settings, db, ws_manager.broadcast)
 
 
@@ -393,6 +395,35 @@ async def api_commute_refresh() -> Dict[str, Any]:
     return data
 
 
+@app.get("/api/plug/status")
+async def api_plug_status(refresh: bool = Query(default=False)) -> Dict[str, Any]:
+    if refresh:
+        data = await wyze_service.refresh()
+        await ws_manager.broadcast({"type": "plug_update", "data": data})
+        return data
+    return wyze_service.get_cached()
+
+
+@app.post("/api/plug/on")
+async def api_plug_on(
+    battery_pct: Optional[int] = Query(default=None, ge=0, le=100),
+    source: str = Query(default="shortcut"),
+) -> Dict[str, Any]:
+    data = await wyze_service.set_power(True, battery_pct=battery_pct, source=source)
+    await ws_manager.broadcast({"type": "plug_update", "data": data})
+    return data
+
+
+@app.post("/api/plug/off")
+async def api_plug_off(
+    battery_pct: Optional[int] = Query(default=None, ge=0, le=100),
+    source: str = Query(default="shortcut"),
+) -> Dict[str, Any]:
+    data = await wyze_service.set_power(False, battery_pct=battery_pct, source=source)
+    await ws_manager.broadcast({"type": "plug_update", "data": data})
+    return data
+
+
 @app.get("/api/pond/state")
 async def api_pond_state() -> Dict[str, Any]:
     return db.get_latest_pond_state(settings.pond_stale_minutes)
@@ -462,6 +493,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     "winix": winix_service.get_cached(),
                     "stocks": stocks_service.get_cached(),
                     "commute": commute_service.get_cached(),
+                    "plug": wyze_service.get_cached(),
                     "pond": db.get_latest_pond_state(settings.pond_stale_minutes),
                 },
             }
