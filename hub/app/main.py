@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .calendar_service import CalendarService
+from .commute_service import CommuteService
 from .config import settings
 from .db import HubDatabase
 from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
@@ -29,10 +31,14 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+# Silence per-request URL logs so private .ics URLs & device IDs never leak into Docker logs
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("hub.main")
 
 STATIC_DIR = Path(__file__).parent / "static"
 START_TIME = time.monotonic()
+BOOT_ID = uuid.uuid4().hex[:10]
 
 
 class ConnectionManager:
@@ -170,6 +176,7 @@ calendar_service = CalendarService(settings)
 weather_service = WeatherService(settings)
 winix_service = WinixService(settings)
 stocks_service = StocksService(settings)
+commute_service = CommuteService(settings)
 mqtt_worker = MQTTWorker(settings, db, ws_manager.broadcast)
 
 
@@ -215,6 +222,19 @@ async def _stocks_loop() -> None:
         await asyncio.sleep(interval)
 
 
+async def _commute_loop() -> None:
+    """Refresh Get Around driving times once every 30 minutes between 7:00 AM and 8:00 PM."""
+    while True:
+        try:
+            cached_routes = commute_service.get_cached().get("routes") or []
+            if commute_service.is_in_active_window() or not cached_routes:
+                data = await commute_service.refresh()
+                await ws_manager.broadcast({"type": "commute_update", "data": data})
+        except Exception as exc:
+            logger.warning("Commute loop error: %s", exc)
+        await asyncio.sleep(1800)  # 30 minutes
+
+
 async def _maintenance_loop() -> None:
     """Broadcast stale transitions every 60s & run nightly 02:30 compressed SQLite backup."""
     last_status: Optional[str] = None
@@ -249,6 +269,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_weather_loop()),
         asyncio.create_task(_winix_loop()),
         asyncio.create_task(_stocks_loop()),
+        asyncio.create_task(_commute_loop()),
         asyncio.create_task(_maintenance_loop()),
     ]
     yield
@@ -258,7 +279,30 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.hub_name, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _no_cache_static(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/config-logos/{filename}", include_in_schema=False)
+async def config_logo(filename: str):
+    from fastapi import HTTPException
+
+    safe_name = Path(filename).name
+    target = Path(settings.logos_dir) / safe_name
+    if not safe_name or safe_name != filename or not target.is_file():
+        raise HTTPException(status_code=404, detail="Logo not found")
+    return FileResponse(target)
 
 
 @app.get("/", include_in_schema=False)
@@ -278,6 +322,7 @@ async def api_health() -> Dict[str, Any]:
     pi = _read_pi_metrics()
     return {
         "status": "ok",
+        "boot_id": BOOT_ID,
         "hub_name": settings.hub_name,
         "uptime_s": int(time.monotonic() - START_TIME),
         "cpu_temp_c": pi["cpu_temp_c"],
@@ -336,6 +381,18 @@ async def api_stocks_refresh() -> Dict[str, Any]:
     return data
 
 
+@app.get("/api/commute")
+async def api_commute() -> Dict[str, Any]:
+    return commute_service.get_cached()
+
+
+@app.post("/api/commute/refresh")
+async def api_commute_refresh() -> Dict[str, Any]:
+    data = await commute_service.refresh()
+    await ws_manager.broadcast({"type": "commute_update", "data": data})
+    return data
+
+
 @app.get("/api/pond/state")
 async def api_pond_state() -> Dict[str, Any]:
     return db.get_latest_pond_state(settings.pond_stale_minutes)
@@ -366,10 +423,11 @@ async def api_pond_simulate(req: SimRequest) -> Dict[str, Any]:
         db.insert_health(health)
     else:
         telemetry, health = build_sim_payloads(mode=mode)
-        # If MQTT broker is live, publish through MQTT to exercise the full pipeline; else persist directly
+        # Publish SIM payloads without retain so they never resurrect after container restarts
         if mqtt_worker.connected:
-            mqtt_worker.publish(TOPIC_TELEMETRY, telemetry, retain=True)
-            mqtt_worker.publish(TOPIC_HEALTH, health, retain=True)
+            mqtt_worker.publish(TOPIC_TELEMETRY, telemetry, retain=False)
+            mqtt_worker.publish(TOPIC_HEALTH, health, retain=False)
+            await asyncio.sleep(0.15)
         else:
             db.insert_telemetry(telemetry)
             db.insert_health(health)
@@ -382,6 +440,9 @@ async def api_pond_simulate(req: SimRequest) -> Dict[str, Any]:
 @app.delete("/api/pond/sim")
 async def api_pond_clear_sim() -> Dict[str, Any]:
     res = db.clear_sim_data()
+    # Also purge any retained MQTT messages so SIM data cannot re-populate on reconnect
+    mqtt_worker.clear_retained(TOPIC_TELEMETRY)
+    mqtt_worker.clear_retained(TOPIC_HEALTH)
     state = db.get_latest_pond_state(settings.pond_stale_minutes)
     await ws_manager.broadcast({"type": "pond_update", "data": state})
     return {"cleared": res, "state": state}
@@ -400,6 +461,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     "weather": weather_service.get_cached(),
                     "winix": winix_service.get_cached(),
                     "stocks": stocks_service.get_cached(),
+                    "commute": commute_service.get_cached(),
                     "pond": db.get_latest_pond_state(settings.pond_stale_minutes),
                 },
             }
