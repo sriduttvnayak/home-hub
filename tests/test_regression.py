@@ -37,6 +37,7 @@ from app.sim_publisher import build_sim_payloads
 from app.stocks_service import PINNED_TICKERS, StocksService, compute_us_market_state
 from app.weather_service import WeatherService, _deg_to_cardinal
 from app.winix_service import parse_winix_attributes
+from app.wyze_service import WyzePlugService
 
 
 class TestCalendarRegression(unittest.TestCase):
@@ -298,6 +299,39 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
 
             self.assertEqual(out["aqi"]["us_aqi"], 26)
             self.assertEqual(out["secondary_city"]["us_aqi"], 32)
+
+
+class TestWyzePlugRegression(unittest.TestCase):
+    def test_unconfigured_and_mocked_power_cycle(self) -> None:
+        cfg_empty = Settings(wyze_email="", wyze_password="", wyze_key_id="", wyze_api_key="")
+        svc_empty = WyzePlugService(cfg_empty)
+        self.assertFalse(svc_empty.is_configured())
+        res_empty = asyncio.run(svc_empty.set_power(True))
+        self.assertFalse(res_empty["configured"])
+        self.assertIsNotNone(res_empty["error"])
+
+        cfg_ok = Settings(
+            wyze_email="demo@example.com",
+            wyze_password="secret",
+            wyze_key_id="kid",
+            wyze_api_key="akey",
+            wyze_plug_name="iPad Plug",
+        )
+        svc = WyzePlugService(cfg_ok)
+        with patch.object(
+            svc,
+            "_set_power_sync",
+            side_effect=lambda on: {"plug_name": "iPad Plug", "is_on": on, "is_online": True},
+        ):
+            r_on = asyncio.run(svc.set_power(True, battery_pct=39, source="shortcut"))
+            self.assertTrue(r_on["is_on"])
+            self.assertEqual(r_on["battery_pct"], 39)
+            self.assertIsNone(r_on["error"])
+
+            r_off = asyncio.run(svc.set_power(False, battery_pct=71, source="shortcut"))
+            self.assertFalse(r_off["is_on"])
+            self.assertEqual(r_off["battery_pct"], 71)
+            self.assertIsNone(r_off["error"])
 
 
 class TestStaticAssetsAndLogHygiene(unittest.TestCase):

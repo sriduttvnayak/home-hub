@@ -74,6 +74,13 @@ class Settings(BaseSettings):
     winix_warn_pct: int = 20
     winix_critical_pct: int = 10
 
+    # Wyze Smart Plug (optional — iPad Pro 40%–70% battery cycling via Shortcuts)
+    wyze_email: str = ""
+    wyze_password: str = ""
+    wyze_key_id: str = ""
+    wyze_api_key: str = ""
+    wyze_plug_name: str = ""  # Optional nickname filter; defaults to first plug on account
+
     # Kiosk night mode & hygiene (ADR-004 / PRD-01)
     night_start_hour: int = 22  # 10:00 PM
     night_end_hour: int = 6     # 6:00 AM
