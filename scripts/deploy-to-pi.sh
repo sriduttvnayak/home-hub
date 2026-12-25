@@ -14,13 +14,16 @@ REMOTE_DIR="${2:-~/home-robotics-hub}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "Syncing $REPO_ROOT -> $PI_TARGET:$REMOTE_DIR ..."
-ssh -4 "$PI_TARGET" "mkdir -p $REMOTE_DIR/config $REMOTE_DIR/data/hub $REMOTE_DIR/data/mosquitto $REMOTE_DIR/data/mosquitto-log"
+ssh -4 "$PI_TARGET" "mkdir -p $REMOTE_DIR/config/logos $REMOTE_DIR/data/hub $REMOTE_DIR/data/mosquitto $REMOTE_DIR/data/mosquitto-log"
 
 rsync -avz --delete \
   -e "ssh -4" \
   --exclude '.git/' \
   --exclude '.env' \
   --exclude 'config/calendars.yaml' \
+  --exclude 'config/commute.yaml' \
+  --exclude 'config/stocks.yaml' \
+  --exclude 'config/logos/' \
   --exclude 'data/' \
   --exclude '.venv/' \
   --exclude '__pycache__/' \

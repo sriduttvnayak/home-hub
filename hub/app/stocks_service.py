@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import httpx
+import yaml
 
 from .config import Settings
 
@@ -17,43 +18,57 @@ logger = logging.getLogger("hub.stocks")
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 YAHOO_HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
 
-# Pinned (always shown in Today view — 6 tiles = clean 3x2 grid)
+# Default generic placeholders (override privately in gitignored config/stocks.yaml)
 PINNED_TICKERS: List[Tuple[str, str, str]] = [
     ("^IXIC", "NASDAQ", "Nasdaq"),
     ("^DJI", "DOW", "Dow Jones"),
     ("^GSPC", "S&P 500", "S&P 500"),
-    ("VXUS", "VXUS", "Intl Stock ETF"),
     ("VTI", "VTI", "Total US Stock"),
+    ("VXUS", "VXUS", "Intl Stock ETF"),
     ("BND", "BND", "Total Bond ETF"),
 ]
 
-# Rotating watchlist (12 stocks = 4 pages of 3)
 WATCHLIST_TICKERS: List[Tuple[str, str, str]] = [
-    ("AMZN", "AMZN", "Amazon"),
-    ("META", "META", "Meta"),
-    ("JPM", "JPM", "JPMorgan"),
-    ("MSFT", "MSFT", "Microsoft"),
     ("AAPL", "AAPL", "Apple"),
-    ("GOOGL", "GOOGL", "Google"),
-    ("BRK-B", "BRK.B", "Berkshire"),
-    ("AVGO", "AVGO", "Broadcom"),
-    ("CRM", "CRM", "Salesforce"),
+    ("MSFT", "MSFT", "Microsoft"),
+    ("GOOGL", "GOOGL", "Alphabet"),
+    ("AMZN", "AMZN", "Amazon"),
     ("NVDA", "NVDA", "NVIDIA"),
-    ("UNH", "UNH", "UnitedHealth"),
-    ("COST", "COST", "Costco"),
+    ("META", "META", "Meta"),
 ]
 
+DEFAULT_RAIL_SYMBOLS: List[str] = ["^IXIC", "^DJI", "^GSPC", "VTI", "VXUS"]
 
-def compute_us_market_state() -> str:
-    """Return US equity market session label based on America/New_York time."""
+
+# Official NYSE / NASDAQ full-day market holidays (2026–2028)
+US_MARKET_HOLIDAYS = {
+    # 2026
+    "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
+    "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+    # 2027
+    "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+    "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+    # 2028
+    "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19",
+    "2028-07-04", "2028-09-04", "2028-11-23", "2028-12-25",
+}
+
+
+def compute_us_market_state(latest_trade_ts: Optional[int] = None) -> str:
+    """Return 'Open' ONLY when US equity market is genuinely open (non-holiday, regular hours)."""
     ny = datetime.now(ZoneInfo("America/New_York"))
-    if ny.weekday() >= 5:  # Sat/Sun
+    if ny.weekday() >= 5 or ny.date().isoformat() in US_MARKET_HOLIDAYS:
         return "Closed"
     mins = ny.hour * 60 + ny.minute
+    if 9 * 60 + 30 <= mins < 16 * 60:
+        # Extra safety: if Yahoo's last regular trade timestamp is >35 min stale (e.g. early close), mark Closed
+        if latest_trade_ts:
+            age_s = datetime.now(timezone.utc).timestamp() - float(latest_trade_ts)
+            if age_s > 2100:
+                return "Closed"
+        return "Open"
     if 4 * 60 <= mins < 9 * 60 + 30:
         return "Pre-Market"
-    if 9 * 60 + 30 <= mins < 16 * 60:
-        return "Open"
     if 16 * 60 <= mins < 20 * 60:
         return "After Hours"
     return "Closed"
@@ -102,6 +117,7 @@ async def _fetch_one_quote(
             "prev_close": round(prev_f, 2),
             "change": round(change, 2),
             "change_pct": round(change_pct, 2),
+            "market_time": meta.get("regularMarketTime"),
             "sparkline": raw_closes,
         }
     except Exception as exc:
@@ -126,43 +142,94 @@ class StocksService:
                 return None
         return None
 
+    def _load_ticker_config(
+        self,
+    ) -> Tuple[List[Tuple[str, str, str]], List[Tuple[str, str, str]], List[str]]:
+        path = Path(self.settings.stocks_file)
+        if path.exists():
+            try:
+                raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                if isinstance(raw, dict):
+                    def _parse(items: Any, fallback: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
+                        if not isinstance(items, list) or not items:
+                            return fallback
+                        out: List[Tuple[str, str, str]] = []
+                        for it in items:
+                            if isinstance(it, dict) and it.get("symbol"):
+                                sym = str(it["symbol"])
+                                out.append((sym, str(it.get("display") or sym), str(it.get("name") or sym)))
+                        return out or fallback
+
+                    pinned = _parse(raw.get("pinned"), PINNED_TICKERS)
+                    watch = _parse(raw.get("watchlist"), WATCHLIST_TICKERS)
+                    rail = raw.get("rail_symbols")
+                    rail_list = [str(s) for s in rail] if isinstance(rail, list) and rail else [s for s, _, _ in pinned[:5]]
+                    return pinned, watch, rail_list
+            except Exception as exc:
+                logger.warning("Failed reading stocks config: %s", exc)
+        return PINNED_TICKERS, WATCHLIST_TICKERS, DEFAULT_RAIL_SYMBOLS
+
     def get_cached(self) -> Dict[str, Any]:
+        _, _, rail_symbols = self._load_ticker_config()
         if self._latest:
             out = dict(self._latest)
-            out["market_state"] = compute_us_market_state()
+            latest_ts = max(
+                (t.get("market_time") or 0 for t in (out.get("pinned") or [])),
+                default=0,
+            )
+            out["market_state"] = compute_us_market_state(latest_ts or None)
+            out.setdefault("rail_symbols", rail_symbols)
             return out
         return {
             "market_state": compute_us_market_state(),
             "synced_at_utc": None,
             "pinned": [],
             "watchlist": [],
+            "rail_symbols": rail_symbols,
         }
 
     async def refresh(self) -> Dict[str, Any]:
+        pinned_cfg, watch_cfg, rail_symbols = self._load_ticker_config()
         async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
             pinned_tasks = [
                 _fetch_one_quote(client, sym, disp, name)
-                for sym, disp, name in PINNED_TICKERS
+                for sym, disp, name in pinned_cfg
             ]
             watch_tasks = [
                 _fetch_one_quote(client, sym, disp, name)
-                for sym, disp, name in WATCHLIST_TICKERS
+                for sym, disp, name in watch_cfg
             ]
             pinned_res = await asyncio.gather(*pinned_tasks)
             watch_res = await asyncio.gather(*watch_tasks)
 
-        pinned = [x for x in pinned_res if x is not None]
-        watchlist = [x for x in watch_res if x is not None]
+        prev_pinned = {t["symbol"]: t for t in ((self._latest or {}).get("pinned") or []) if "symbol" in t}
+        prev_watch = {t["symbol"]: t for t in ((self._latest or {}).get("watchlist") or []) if "symbol" in t}
+
+        pinned: List[Dict[str, Any]] = []
+        for (sym, _, _), item in zip(pinned_cfg, pinned_res):
+            if item is not None:
+                pinned.append(item)
+            elif sym in prev_pinned:
+                pinned.append(prev_pinned[sym])
+
+        watchlist: List[Dict[str, Any]] = []
+        for (sym, _, _), item in zip(watch_cfg, watch_res):
+            if item is not None:
+                watchlist.append(item)
+            elif sym in prev_watch:
+                watchlist.append(prev_watch[sym])
 
         # If network blipped and everything failed, preserve last cached quotes
         if not pinned and not watchlist and self._latest:
             return self.get_cached()
 
+        latest_ts = max((t.get("market_time") or 0 for t in pinned), default=0)
         payload = {
-            "market_state": compute_us_market_state(),
+            "market_state": compute_us_market_state(latest_ts or None),
             "synced_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "pinned": pinned,
             "watchlist": watchlist,
+            "rail_symbols": rail_symbols,
         }
         self._latest = payload
         try:
