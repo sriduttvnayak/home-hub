@@ -23,14 +23,25 @@ WMO_CODES: Dict[int, Dict[str, str]] = {
     51: {"label": "Light Drizzle", "icon": "rain"},
     53: {"label": "Drizzle", "icon": "rain"},
     55: {"label": "Heavy Drizzle", "icon": "rain"},
+    56: {"label": "Freezing Drizzle", "icon": "rain"},
+    57: {"label": "Freezing Drizzle", "icon": "rain"},
     61: {"label": "Light Rain", "icon": "rain"},
     63: {"label": "Rain", "icon": "rain"},
     65: {"label": "Heavy Rain", "icon": "rain"},
+    66: {"label": "Freezing Rain", "icon": "rain"},
+    67: {"label": "Freezing Rain", "icon": "rain"},
     71: {"label": "Light Snow", "icon": "snow"},
+    73: {"label": "Snow", "icon": "snow"},
+    75: {"label": "Heavy Snow", "icon": "snow"},
+    77: {"label": "Snow Grains", "icon": "snow"},
     80: {"label": "Showers", "icon": "rain"},
     81: {"label": "Showers", "icon": "rain"},
     82: {"label": "Heavy Showers", "icon": "rain"},
+    85: {"label": "Snow Showers", "icon": "snow"},
+    86: {"label": "Snow Showers", "icon": "snow"},
     95: {"label": "Thunderstorm", "icon": "storm"},
+    96: {"label": "Thunderstorm", "icon": "storm"},
+    99: {"label": "Thunderstorm", "icon": "storm"},
 }
 
 
@@ -75,7 +86,7 @@ class WeatherService:
             "latitude": self.settings.weather_lat,
             "longitude": self.settings.weather_lon,
             "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
-            "hourly": "temperature_2m,weather_code,precipitation_probability,uv_index",
+            "hourly": "temperature_2m,weather_code,precipitation_probability,uv_index,wind_speed_10m",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset",
             "temperature_unit": unit,
             "wind_speed_unit": "mph" if unit == "fahrenheit" else "kmh",
@@ -121,7 +132,7 @@ class WeatherService:
                                 "latitude": self.settings.secondary_city_lat,
                                 "longitude": self.settings.secondary_city_lon,
                                 "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m",
-                                "hourly": "temperature_2m,uv_index",
+                                "hourly": "temperature_2m,weather_code,precipitation_probability,uv_index,wind_speed_10m",
                                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
                                 "temperature_unit": sec_unit,
                                 "wind_speed_unit": "mph" if sec_unit == "fahrenheit" else "kmh",
@@ -209,6 +220,7 @@ class WeatherService:
         h_codes = hourly_raw.get("weather_code") or []
         h_precips = hourly_raw.get("precipitation_probability") or []
         h_uvs = hourly_raw.get("uv_index") or []
+        h_winds = hourly_raw.get("wind_speed_10m") or []
 
         tz = ZoneInfo(self.settings.timezone)
         now_local = datetime.now(tz).replace(minute=0, second=0, microsecond=0)
@@ -242,9 +254,11 @@ class WeatherService:
                     }
                 )
 
-        # Next 16 hours of Temp + UV for the Around tab combined bar/line chart
+        # Next 16 hours of Temp + UV + hourly condition for the Around tab combined bar/line chart
         hourly_uv_temp: List[Dict[str, Any]] = []
         for idx in range(base_idx, min(base_idx + 16, len(h_times))):
+            c = int(h_codes[idx]) if idx < len(h_codes) and h_codes[idx] is not None else 0
+            hm = WMO_CODES.get(c, {"label": "Cloudy", "icon": "cloud"})
             try:
                 dt = datetime.fromisoformat(h_times[idx])
                 hr = dt.strftime("%-I%p").lower().replace("am", "a").replace("pm", "p")
@@ -256,7 +270,11 @@ class WeatherService:
                     "hour_label": hr,
                     "temp": round(h_temps[idx]) if idx < len(h_temps) and h_temps[idx] is not None else None,
                     "uv": round(float(h_uvs[idx]), 1) if idx < len(h_uvs) and h_uvs[idx] is not None else 0.0,
+                    "wind": round(float(h_winds[idx]), 1) if idx < len(h_winds) and h_winds[idx] is not None else None,
                     "precip_pct": h_precips[idx] if idx < len(h_precips) else 0,
+                    "weather_code": c,
+                    "icon": hm["icon"],
+                    "label": hm["label"],
                 }
             )
 
@@ -324,7 +342,10 @@ class WeatherService:
             sh = sec_data.get("hourly") or {}
             sh_times = sh.get("time") or []
             sh_temps = sh.get("temperature_2m") or []
+            sh_codes = sh.get("weather_code") or []
+            sh_precips = sh.get("precipitation_probability") or []
             sh_uvs = sh.get("uv_index") or []
+            sh_winds = sh.get("wind_speed_10m") or []
             sec_tz = ZoneInfo(self.settings.secondary_city_timezone)
             sec_now_key = datetime.now(sec_tz).replace(minute=0, second=0, microsecond=0).strftime("%Y-%m-%dT%H:00")
             s_base = 0
@@ -334,6 +355,8 @@ class WeatherService:
                     break
             sec_hourly_uv_temp: List[Dict[str, Any]] = []
             for idx in range(s_base, min(s_base + 16, len(sh_times))):
+                sc_hr = int(sh_codes[idx]) if idx < len(sh_codes) and sh_codes[idx] is not None else 0
+                shm = WMO_CODES.get(sc_hr, {"label": "Cloudy", "icon": "cloud"})
                 try:
                     dt = datetime.fromisoformat(sh_times[idx])
                     hr = dt.strftime("%-I%p").lower().replace("am", "a").replace("pm", "p")
@@ -345,6 +368,11 @@ class WeatherService:
                         "hour_label": hr,
                         "temp": round(sh_temps[idx]) if idx < len(sh_temps) and sh_temps[idx] is not None else None,
                         "uv": round(float(sh_uvs[idx]), 1) if idx < len(sh_uvs) and sh_uvs[idx] is not None else 0.0,
+                        "wind": round(float(sh_winds[idx]), 1) if idx < len(sh_winds) and sh_winds[idx] is not None else None,
+                        "precip_pct": sh_precips[idx] if idx < len(sh_precips) else 0,
+                        "weather_code": sc_hr,
+                        "icon": shm["icon"],
+                        "label": shm["label"],
                     }
                 )
 
@@ -354,6 +382,7 @@ class WeatherService:
                 "timezone": self.settings.secondary_city_timezone,
                 "tz_abbr": self.settings.secondary_city_tz_abbr,
                 "units": sec_unit_sym,
+                "wind_units": "mph" if self.settings.secondary_city_units.lower() == "fahrenheit" else "km/h",
                 "us_aqi": int(round(float(sec_aqi))) if sec_aqi is not None else None,
                 "today_sunrise": _fmt_sun(ssunrises[0]) if ssunrises else None,
                 "today_sunset": _fmt_sun(ssunsets[0]) if ssunsets else None,

@@ -35,6 +35,18 @@
     return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
 
+  function fmtEventTimeHtml(iso) {
+    if (!iso) return "--";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "--";
+    const h24 = d.getHours();
+    const m = d.getMinutes();
+    const h12 = h24 % 12 || 12;
+    const ampm = h24 >= 12 ? "PM" : "AM";
+    const timePart = m === 0 ? `${h12}` : `${h12}:${String(m).padStart(2, "0")}`;
+    return `${timePart}<sup class="event-ampm">${ampm}</sup>`;
+  }
+
   function fmtRelativeAge(ageSeconds) {
     if (ageSeconds == null) return "No data";
     if (ageSeconds < 60) return `${ageSeconds}s ago`;
@@ -262,6 +274,10 @@
     const peakTemp = Math.max(...temps);
     const uvs = points.map((p) => (p.uv != null ? p.uv : 0));
     const peakUv = Math.max(...uvs);
+    const windUnit = (weatherData && weatherData.wind_units) || "mph";
+    const validWinds = points.map((p) => (p.wind != null ? Number(p.wind) : null)).filter((w) => w != null && !Number.isNaN(w));
+    const hasWind = validWinds.length >= 2;
+    const peakWind = hasWind ? Math.max(...validWinds) : 0;
 
     // Update quick-glance summary badge in header with graphical sunrise & sunset icons
     const sumEl = $(summaryId);
@@ -287,7 +303,7 @@
     const H = Math.max(115, Math.round(rect.height || opts.height || 168));
     const padL = 12;
     const padR = 12;
-    const padT = 26;
+    const padT = 14;
     const padB = 22;
     const plotW = W - padL - padR;
     const plotH = Math.max(60, H - padT - padB);
@@ -297,6 +313,7 @@
     const maxT = peakTemp + 3;
     const spanT = Math.max(1, maxT - minT);
     const maxUv = Math.max(5, Math.ceil(peakUv + 1.2));
+    const maxWindScale = Math.max(15, Math.ceil(peakWind * 1.2));
 
     const n = points.length;
     const slotW = plotW / n;
@@ -414,8 +431,178 @@
       })
       .join("");
 
+    // Helper to build procedural weather texture clipped inside each temperature bar
+    function buildWeatherBarInterior(wxKey, bx, by, bw, bh, idx, precipPct) {
+      const cxBar = bx + bw / 2;
+      let inner = "";
+
+      if (wxKey === "sun") {
+        // Soft diffused sun glow + subtle diagonal sunbeam shafts
+        const sunX = bx + bw * 0.72;
+        const sunY = by + Math.min(11, bh * 0.22);
+        const sunR = Math.max(3.0, Math.min(4.8, bw * 0.20));
+        inner += `
+          <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${(sunR * 2.1).toFixed(1)}" fill="#fef08a" opacity="0.11" />
+          <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${sunR.toFixed(1)}" fill="#fef08a" opacity="0.28" />
+          <polygon points="${(bx + bw * 0.15).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.45).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.05).toFixed(1)},${(by + bh).toFixed(1)} ${(bx - bw * 0.2).toFixed(1)},${(by + bh).toFixed(1)}" fill="#fef9c3" opacity="0.09" />
+          <polygon points="${(bx + bw * 0.58).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.88).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.42).toFixed(1)},${(by + bh).toFixed(1)} ${(bx + bw * 0.16).toFixed(1)},${(by + bh).toFixed(1)}" fill="#fde047" opacity="0.11" />
+          <polygon points="${(bx + bw * 0.92).toFixed(1)},${(by + bh * 0.12).toFixed(1)} ${(bx + bw * 1.15).toFixed(1)},${(by + bh * 0.12).toFixed(1)} ${(bx + bw * 0.76).toFixed(1)},${(by + bh).toFixed(1)} ${(bx + bw * 0.54).toFixed(1)},${(by + bh).toFixed(1)}" fill="#fef08a" opacity="0.07" />
+        `;
+      } else if (wxKey === "clear-night") {
+        // Faint starry night shimmer inside clear nighttime bars
+        const count = Math.max(2, Math.min(5, Math.floor(bh / 16)));
+        for (let s = 0; s < count; s++) {
+          const h1 = Math.sin((idx + 1) * 17.3 + s * 41.7) * 43758.5453;
+          const h2 = Math.sin((idx + 1) * 53.1 + s * 29.3) * 24634.6345;
+          const rx = h1 - Math.floor(h1);
+          const ry = h2 - Math.floor(h2);
+          const sx = bx + 3 + rx * Math.max(2, bw - 6);
+          const sy = by + 5 + ry * Math.max(4, bh - 10);
+          const r = s === 0 ? 1.1 : 0.75;
+          inner += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${r}" fill="#e2e8f0" opacity="${s === 0 ? "0.34" : "0.20"}" />`;
+        }
+        if (bh >= 30) {
+          const spX = bx + bw * 0.68;
+          const spY = by + 8;
+          inner += `<path d="M${spX.toFixed(1)} ${(spY - 2.3).toFixed(1)} L${spX.toFixed(1)} ${(spY + 2.3).toFixed(1)} M${(spX - 2.3).toFixed(1)} ${spY.toFixed(1)} L${(spX + 2.3).toFixed(1)} ${spY.toFixed(1)}" stroke="#bfdbfe" stroke-width="0.8" stroke-linecap="round" opacity="0.28" />`;
+        }
+      } else if (wxKey === "sun-cloud") {
+        // Soft golden sun glow + whisper-light cloud puffs
+        const sunX = bx + bw * 0.72;
+        const sunY = by + Math.min(9, bh * 0.24);
+        const sunR = Math.max(2.6, Math.min(4.0, bw * 0.18));
+        inner += `
+          <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${(sunR * 1.8).toFixed(1)}" fill="#fde047" opacity="0.11" />
+          <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${sunR.toFixed(1)}" fill="#fef08a" opacity="0.26" />
+          <polygon points="${(bx + bw * 0.45).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.82).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.30).toFixed(1)},${(by + bh * 0.65).toFixed(1)} ${(bx + bw * 0.02).toFixed(1)},${(by + bh * 0.65).toFixed(1)}" fill="#fef08a" opacity="0.08" />
+        `;
+        const puffs = bh >= 48 ? 2 : 1;
+        for (let c = 0; c < puffs; c++) {
+          const cyP = by + Math.max(12, bh * (c === 0 ? 0.42 : 0.74));
+          const xOff = c % 2 === 0 ? -bw * 0.12 : bw * 0.14;
+          const r1 = bw * 0.34;
+          const r2 = bw * 0.26;
+          inner += `
+            <g fill="#f1f5f9" opacity="${c === 0 ? "0.18" : "0.11"}">
+              <circle cx="${(cxBar + xOff - r2 * 0.85).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${r2.toFixed(1)}" />
+              <circle cx="${(cxBar + xOff).toFixed(1)}" cy="${(cyP - 1.5).toFixed(1)}" r="${r1.toFixed(1)}" />
+              <circle cx="${(cxBar + xOff + r2 * 0.9).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${(r2 * 0.92).toFixed(1)}" />
+            </g>
+          `;
+        }
+      } else if (wxKey === "night-cloud") {
+        // Faint star peek + soft cool moonlit cloud puffs
+        inner += `<circle cx="${(bx + bw * 0.74).toFixed(1)}" cy="${(by + 6).toFixed(1)}" r="0.95" fill="#e2e8f0" opacity="0.26" />`;
+        const puffs = bh >= 46 ? 2 : 1;
+        for (let c = 0; c < puffs; c++) {
+          const cyP = by + Math.max(12, bh * (c === 0 ? 0.44 : 0.76));
+          const xOff = c % 2 === 0 ? -bw * 0.1 : bw * 0.14;
+          const r1 = bw * 0.34;
+          const r2 = bw * 0.25;
+          inner += `
+            <g fill="#cbd5e1" opacity="${c === 0 ? "0.15" : "0.09"}">
+              <circle cx="${(cxBar + xOff - r2 * 0.85).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${r2.toFixed(1)}" />
+              <circle cx="${(cxBar + xOff).toFixed(1)}" cy="${(cyP - 1.2).toFixed(1)}" r="${r1.toFixed(1)}" />
+              <circle cx="${(cxBar + xOff + r2 * 0.9).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${(r2 * 0.9).toFixed(1)}" />
+            </g>
+          `;
+        }
+      } else if (wxKey === "cloud") {
+        // Soft layered overcast cloud puffs
+        const layers = Math.max(2, Math.min(4, Math.floor(bh / 22) + 1));
+        for (let c = 0; c < layers; c++) {
+          const frac = (c + 0.55) / (layers + 0.25);
+          const cyP = by + frac * bh;
+          const xOff = (c % 2 === 0 ? -1 : 1) * bw * 0.16;
+          const r1 = bw * 0.38;
+          const r2 = bw * 0.29;
+          const op = (0.19 - c * 0.03).toFixed(2);
+          inner += `
+            <g fill="#e2e8f0" opacity="${op}">
+              <circle cx="${(cxBar + xOff - r2 * 0.9).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${r2.toFixed(1)}" />
+              <circle cx="${(cxBar + xOff).toFixed(1)}" cy="${(cyP - 1.8).toFixed(1)}" r="${r1.toFixed(1)}" />
+              <circle cx="${(cxBar + xOff + r2 * 0.95).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${(r2 * 0.92).toFixed(1)}" />
+            </g>
+          `;
+        }
+      } else if (wxKey === "fog") {
+        // Delicate horizontal drifting misty fog ribbons
+        const bands = Math.max(3, Math.min(6, Math.floor(bh / 13)));
+        const stepY = bh / (bands + 0.6);
+        for (let f = 0; f < bands; f++) {
+          const fy = by + stepY * (f + 0.55);
+          const shift = (f % 2 === 0 ? -2 : 2.5);
+          const segW = bw * (f % 3 === 0 ? 0.92 : 0.76);
+          const fx = bx + (bw - segW) / 2 + shift;
+          const op = (0.22 - (f / bands) * 0.10).toFixed(2);
+          const thick = f % 2 === 0 ? 2.2 : 1.5;
+          inner += `<path d="M${fx.toFixed(1)} ${fy.toFixed(1)} Q${(fx + segW * 0.35).toFixed(1)} ${(fy - 1.4).toFixed(1)} ${(fx + segW * 0.65).toFixed(1)} ${fy.toFixed(1)} T${(fx + segW).toFixed(1)} ${fy.toFixed(1)}" fill="none" stroke="#f1f5f9" stroke-width="${thick}" stroke-linecap="round" opacity="${op}" />`;
+        }
+      } else if (wxKey === "rain" || wxKey === "storm") {
+        // Subtle cloud cap at top + delicate falling diagonal rain streaks
+        const capR = bw * 0.34;
+        inner += `
+          <g fill="${wxKey === "storm" ? "#818cf8" : "#94a3b8"}" opacity="0.16">
+            <circle cx="${(bx + bw * 0.28).toFixed(1)}" cy="${(by + 3).toFixed(1)}" r="${capR.toFixed(1)}" />
+            <circle cx="${(bx + bw * 0.72).toFixed(1)}" cy="${(by + 2).toFixed(1)}" r="${(capR * 1.05).toFixed(1)}" />
+          </g>
+        `;
+        const dense = (precipPct || 0) >= 50 || wxKey === "storm";
+        const cols = dense ? 3 : 2;
+        const rowStep = dense ? 13 : 16;
+        const rows = Math.max(2, Math.ceil((bh - 4) / rowStep));
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const xFrac = (c + 0.45 + ((r % 2) * 0.35)) / cols;
+            const rx1 = bx + xFrac * bw;
+            const ry1 = by + 7 + r * rowStep + ((c % 2) * 3.5);
+            const dropLen = dense ? 6.5 : 5.5;
+            const rx2 = rx1 - 1.8;
+            const ry2 = ry1 + dropLen;
+            if (ry1 > by + bh) continue;
+            const op = (0.36 - ((ry1 - by) / Math.max(1, bh)) * 0.16).toFixed(2);
+            inner += `<line x1="${rx1.toFixed(1)}" y1="${ry1.toFixed(1)}" x2="${rx2.toFixed(1)}" y2="${ry2.toFixed(1)}" stroke="#bae6fd" stroke-width="${dense ? "1.05" : "0.9"}" stroke-linecap="round" opacity="${op}" class="wx-rain-streak" />`;
+          }
+        }
+        if (wxKey === "storm" && bh >= 26) {
+          const lx = cxBar + 1;
+          const ly = by + Math.max(10, bh * 0.28);
+          const lh = Math.min(20, bh * 0.42);
+          inner += `<polyline points="${(lx + 2).toFixed(1)},${ly.toFixed(1)} ${(lx - 2.6).toFixed(1)},${(ly + lh * 0.52).toFixed(1)} ${(lx + 1.2).toFixed(1)},${(ly + lh * 0.52).toFixed(1)} ${(lx - 2.2).toFixed(1)},${(ly + lh).toFixed(1)}" fill="none" stroke="#fde047" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" />`;
+        }
+      } else if (wxKey === "snow") {
+        // Subtle drifting snowflakes
+        const count = Math.max(3, Math.min(8, Math.floor(bh / 11)));
+        for (let f = 0; f < count; f++) {
+          const h1 = Math.sin((idx + 2) * 19.7 + f * 37.1) * 43758.5453;
+          const h2 = Math.sin((idx + 2) * 61.3 + f * 23.9) * 24634.6345;
+          const rx = h1 - Math.floor(h1);
+          const ry = h2 - Math.floor(h2);
+          const fx = bx + 3 + rx * Math.max(2, bw - 6);
+          const fy = by + 5 + ry * Math.max(4, bh - 10);
+          const r = f % 3 === 0 ? 1.45 : 1.0;
+          inner += `<circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="${r}" fill="#f8fafc" opacity="${(0.42 - ry * 0.18).toFixed(2)}" />`;
+        }
+      }
+      return inner;
+    }
+
+    const wxStrokeMap = {
+      sun: { normal: "rgba(251,191,36,0.58)", peak: "rgba(254,240,138,0.95)" },
+      "clear-night": { normal: "rgba(96,165,250,0.38)", peak: "rgba(147,197,253,0.88)" },
+      "sun-cloud": { normal: "rgba(186,230,253,0.48)", peak: "rgba(253,224,71,0.90)" },
+      "night-cloud": { normal: "rgba(148,163,184,0.42)", peak: "rgba(203,213,225,0.85)" },
+      cloud: { normal: "rgba(148,163,184,0.52)", peak: "rgba(226,232,240,0.90)" },
+      fog: { normal: "rgba(203,213,225,0.50)", peak: "rgba(241,245,249,0.90)" },
+      rain: { normal: "rgba(56,189,248,0.56)", peak: "rgba(125,211,252,0.95)" },
+      snow: { normal: "rgba(186,230,253,0.60)", peak: "rgba(248,250,252,0.95)" },
+      storm: { normal: "rgba(129,140,248,0.62)", peak: "rgba(253,224,71,0.95)" },
+    };
+
+    let barClipsHtml = "";
     let barsHtml = "";
     const uvCoords = [];
+    const windCoords = [];
 
     points.forEach((p, i) => {
       const cx = padL + slotW * (i + 0.5);
@@ -423,11 +610,35 @@
       const isPeakT = tVal === peakTemp;
       const barH = Math.max(16, ((tVal - minT) / spanT) * (plotH - 6));
       const barY = baseY - barH;
-      const grad = isPeakT ? `url(#${prefix}TempBarPeak)` : `url(#${prefix}TempBarGrad)`;
-      const stroke = isPeakT ? "rgba(125,211,252,0.85)" : "rgba(56,189,248,0.4)";
+      const barX = cx - barW / 2;
+
+      const barTs = p.time ? new Date(p.time).getTime() : 0;
+      const isNight = skyPhaseAt(barTs, p.uv).night;
+      const rawIcon = p.icon || (weatherData && weatherData.current && weatherData.current.icon) || "sun";
+      let wxKey = rawIcon;
+      if (rawIcon === "sun") wxKey = isNight ? "clear-night" : "sun";
+      else if (rawIcon === "sun-cloud") wxKey = isNight ? "night-cloud" : "sun-cloud";
+      else if (!wxStrokeMap[rawIcon]) wxKey = isNight ? "clear-night" : "cloud";
+
+      const gradId = `${prefix}WxGrad_${wxKey.replace("-", "_")}`;
+      const clipId = `${prefix}BarClip_${i}`;
+      const st = wxStrokeMap[wxKey] || wxStrokeMap.cloud;
+      const stroke = isPeakT ? st.peak : st.normal;
+      const strokeW = isPeakT ? "1.45" : "1";
+      const condLabel = p.label || rawIcon;
+      const hrTip = i === 0 ? "Now" : p.hour_label || "";
+
+      barClipsHtml += `<clipPath id="${clipId}"><rect x="${barX.toFixed(1)}" y="${barY.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="6" /></clipPath>`;
+
+      const interiorSvg = buildWeatherBarInterior(wxKey, barX, barY, barW, barH, i, p.precip_pct);
 
       barsHtml += `
-        <rect x="${(cx - barW / 2).toFixed(1)}" y="${barY.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="6" fill="${grad}" stroke="${stroke}" stroke-width="1" />
+        <g>
+          <title>${escapeHtml(`${hrTip} · ${tVal}° · ${condLabel}${p.wind != null ? ` · Wind ${Math.round(p.wind)} ${windUnit}` : ""}`)}</title>
+          <rect x="${barX.toFixed(1)}" y="${barY.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="6" fill="url(#${gradId})" />
+          <g clip-path="url(#${clipId})" opacity="0.38">${interiorSvg}</g>
+          <rect x="${barX.toFixed(1)}" y="${barY.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="6" fill="none" stroke="${stroke}" stroke-width="${strokeW}" />
+        </g>
         <text x="${cx.toFixed(1)}" y="${(barY - 5).toFixed(1)}" text-anchor="middle" fill="${isPeakT ? "#f8fafc" : "#cbd5e1"}" font-size="${isPeakT ? "11.5" : "10.5"}" font-weight="${isPeakT ? "800" : "600"}">${tVal}°</text>
       `;
 
@@ -439,45 +650,51 @@
       const uvVal = p.uv != null ? p.uv : 0;
       const uvY = baseY - (uvVal / maxUv) * (plotH * 0.72);
       uvCoords.push([cx, Math.min(baseY - 1, uvY), uvVal]);
+
+      if (hasWind && p.wind != null && !Number.isNaN(Number(p.wind))) {
+        const wVal = Number(p.wind);
+        const wY = baseY - (wVal / maxWindScale) * (plotH * 0.68);
+        windCoords.push([cx, Math.min(baseY - 2, wY), wVal]);
+      }
     });
 
     const uvLinePath = smoothSvgPath(uvCoords);
     const uvAreaPath = `${uvLinePath} L${uvCoords[uvCoords.length - 1][0].toFixed(1)},${baseY} L${uvCoords[0][0].toFixed(1)},${baseY} Z`;
 
-    let sunMarkersHtml = "";
-    if (sunEvents.length && points[0].time && points[n - 1].time) {
-      const tEnd = new Date(points[n - 1].time).getTime() + 3600 * 1000;
-      sunEvents.forEach((ev) => {
-        const ts = new Date(ev.time).getTime();
-        if (Number.isNaN(ts) || ts < tStart || ts > tEnd) return;
-        const hrsFromStart = (ts - tStart) / (3600 * 1000);
-        const pillW = 68;
-        const x = Math.max(padL + pillW / 2 + 2, Math.min(W - padR - pillW / 2 - 2, padL + slotW * (hrsFromStart + 0.5)));
-        const isRise = ev.type === "sunrise";
-        const col = isRise ? "#fde047" : "#fb923c";
-        const pillTop = 2;
-        const iconX = x - pillW / 2 + 7;
-        const iconY = pillTop + 3.5;
-        // Graphical sunrise/sunset half-sun + horizon directly inside SVG pill
-        const miniSun = isRise
-          ? `<g transform="translate(${iconX.toFixed(1)}, ${iconY.toFixed(1)}) scale(0.54)" stroke="${col}" stroke-width="2.3" stroke-linecap="round" fill="none"><path d="M2 17h20"/><path d="M6 17a6 6 0 0 1 12 0" fill="${col}" fill-opacity="0.35"/><path d="M12 4v4M5 9l2 2M19 9l-2 2"/></g>`
-          : `<g transform="translate(${iconX.toFixed(1)}, ${iconY.toFixed(1)}) scale(0.54)" stroke="${col}" stroke-width="2.3" stroke-linecap="round" fill="none"><path d="M2 17h20"/><path d="M6 17a6 6 0 0 1 12 0" fill="${col}" fill-opacity="0.35"/><path d="M12 5v5m-2.5-2 2.5 2.5 2.5-2.5"/></g>`;
-        sunMarkersHtml += `
-          <line x1="${x.toFixed(1)}" y1="${pillTop + 20}" x2="${x.toFixed(1)}" y2="${baseY}" stroke="${col}" stroke-width="1.4" stroke-dasharray="3 3" stroke-opacity="0.75" />
-          <rect x="${(x - pillW / 2).toFixed(1)}" y="${pillTop}" width="${pillW}" height="20" rx="10" fill="rgba(15,23,42,0.94)" stroke="${col}" stroke-width="1.1" />
-          ${miniSun}
-          <text x="${(x + 8).toFixed(1)}" y="${pillTop + 13.5}" text-anchor="middle" fill="${col}" font-size="10.5" font-weight="700">${ev.label || ""}</text>
+    let windLayerHtml = "";
+    if (windCoords.length >= 2) {
+      const windLinePath = smoothSvgPath(windCoords);
+      let peakPt = null;
+      for (const pt of windCoords) {
+        if (!peakPt || pt[2] > peakPt[2]) peakPt = pt;
+      }
+      let peakWindHtml = "";
+      if (peakPt && peakPt[2] > 0) {
+        const lbl = `${Math.round(peakPt[2])} ${windUnit}`;
+        const px = peakPt[0];
+        const py = peakPt[1];
+        const lblX = Math.max(padL + 24, Math.min(W - padR - 24, px));
+        const lblY = Math.max(padT + 11, py - 8);
+        peakWindHtml = `
+          <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.8" fill="#2dd4bf" stroke="#0b0f17" stroke-width="1.4" />
+          <text x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="#2dd4bf" stroke="#0b0f17" stroke-width="3.2" paint-order="stroke" font-size="10.5" font-weight="800">${lbl}</text>
         `;
-      });
+      }
+      windLayerHtml = `
+        <path d="${windLinePath}" fill="none" stroke="rgba(11,15,23,0.55)" stroke-width="4" stroke-dasharray="2 4.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="${windLinePath}" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="2 4.5" stroke-linecap="round" stroke-linejoin="round" />
+        ${peakWindHtml}
+      `;
     }
 
     const uvDots = uvCoords
       .map((c) => {
         const uvVal = c[2];
-        if (uvVal < 0.3) return "";
+        const uvInt = Math.round(uvVal);
+        if (uvInt < 1) return "";
         const fill = uvVal >= 8 ? "#fb7185" : uvVal >= 6 ? "#f97316" : "#fbbf24";
         const isPeak = uvVal === peakUv && peakUv > 0;
-        const lbl = Number.isInteger(uvVal) ? String(uvVal) : uvVal.toFixed(1);
+        const lbl = String(uvInt);
         const lblY = Math.min(baseY - 5, c[1] + 15);
         return `
           <circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${isPeak ? "4.6" : "3.5"}" fill="${fill}" stroke="#0b0f17" stroke-width="1.4" />
@@ -489,16 +706,53 @@
     el.innerHTML = `
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
         <defs>
-          <linearGradient id="${prefix}TempBarGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.48" />
-            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.06" />
+          <linearGradient id="${prefix}WxGrad_sun" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fde047" stop-opacity="0.28" />
+            <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.16" />
+            <stop offset="100%" stop-color="#ea580c" stop-opacity="0.04" />
           </linearGradient>
-          <linearGradient id="${prefix}TempBarPeak" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.68" />
-            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.12" />
+          <linearGradient id="${prefix}WxGrad_clear_night" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.20" />
+            <stop offset="55%" stop-color="#1e293b" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="#0f172a" stop-opacity="0.05" />
+          </linearGradient>
+          <linearGradient id="${prefix}WxGrad_sun_cloud" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.24" />
+            <stop offset="50%" stop-color="#60a5fa" stop-opacity="0.18" />
+            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.04" />
+          </linearGradient>
+          <linearGradient id="${prefix}WxGrad_night_cloud" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#64748b" stop-opacity="0.24" />
+            <stop offset="55%" stop-color="#334155" stop-opacity="0.18" />
+            <stop offset="100%" stop-color="#0f172a" stop-opacity="0.05" />
+          </linearGradient>
+          <linearGradient id="${prefix}WxGrad_cloud" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#94a3b8" stop-opacity="0.26" />
+            <stop offset="55%" stop-color="#64748b" stop-opacity="0.18" />
+            <stop offset="100%" stop-color="#334155" stop-opacity="0.05" />
+          </linearGradient>
+          <linearGradient id="${prefix}WxGrad_fog" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#cbd5e1" stop-opacity="0.24" />
+            <stop offset="55%" stop-color="#94a3b8" stop-opacity="0.16" />
+            <stop offset="100%" stop-color="#64748b" stop-opacity="0.05" />
+          </linearGradient>
+          <linearGradient id="${prefix}WxGrad_rain" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.26" />
+            <stop offset="55%" stop-color="#1d4ed8" stop-opacity="0.20" />
+            <stop offset="100%" stop-color="#0f172a" stop-opacity="0.05" />
+          </linearGradient>
+          <linearGradient id="${prefix}WxGrad_snow" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.26" />
+            <stop offset="55%" stop-color="#7dd3fc" stop-opacity="0.16" />
+            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.04" />
+          </linearGradient>
+          <linearGradient id="${prefix}WxGrad_storm" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#6366f1" stop-opacity="0.28" />
+            <stop offset="55%" stop-color="#312e81" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="#0f172a" stop-opacity="0.06" />
           </linearGradient>
           <linearGradient id="${prefix}UvAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.30" />
+            <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.24" />
             <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.0" />
           </linearGradient>
           <linearGradient id="${prefix}SkyGrad" x1="0" y1="0" x2="1" y2="0">
@@ -508,15 +762,17 @@
             <stop offset="0%" stop-color="#f8fafc" stop-opacity="0" />
             <stop offset="100%" stop-color="#f8fafc" stop-opacity="0.95" />
           </linearGradient>
+          ${barClipsHtml}
         </defs>
         ${nightBgHtml}
         ${gridHtml}
         <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="rgba(255,255,255,0.12)" />
         ${barsHtml}
         <path d="${uvAreaPath}" fill="url(#${prefix}UvAreaGrad)" />
+        <path d="${uvLinePath}" fill="none" stroke="rgba(11,15,23,0.58)" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" />
         <path d="${uvLinePath}" fill="none" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-        ${sunMarkersHtml}
         ${uvDots}
+        ${windLayerHtml}
       </svg>
     `;
   }
@@ -700,12 +956,26 @@
       tile.className = "commute-tile";
       tile.style.background = theme.bg;
       tile.style.borderColor = theme.border;
-      tile.title = `${r.name}${r.distance_mi != null ? ` · ${r.distance_mi} mi` : ""}`;
+      const delayTip =
+        r.live_traffic && r.traffic_delay_min > 0
+          ? ` · +${r.traffic_delay_min}m traffic`
+          : r.live_traffic
+          ? " · Live traffic"
+          : "";
+      tile.title = `${r.name}${r.distance_mi != null ? ` · ${r.distance_mi} mi` : ""}${delayTip}`;
       const num = r.duration_min != null ? r.duration_min : "--";
+      const trafficCls =
+        r.live_traffic && (r.traffic === "clear" || r.traffic === "moderate" || r.traffic === "heavy")
+          ? ` traffic-${r.traffic}`
+          : "";
+      const trafficDot = r.live_traffic
+        ? `<span class="commute-traffic-dot${trafficCls}" aria-label="Live traffic: ${r.traffic || "clear"}"></span>`
+        : "";
       tile.innerHTML = `
         <div class="commute-bg-logo ${theme.isPhoto ? "is-photo" : ""}" style="color:${theme.color}">${theme.svg}</div>
         <div class="commute-tile-time">
-          <span class="commute-min-num">${num}</span>
+          ${trafficDot}
+          <span class="commute-min-num${trafficCls}">${num}</span>
           <span class="commute-min-unit">min</span>
         </div>
       `;
@@ -1052,7 +1322,7 @@
             card.querySelector(".event-title").textContent = ev.title;
           } else {
             card.className = "event-card";
-            const timeText = `${fmtTimeShort(ev.start_iso)} – ${fmtTimeShort(ev.end_iso)}`;
+            const timeHtml = `${fmtEventTimeHtml(ev.start_iso)} – ${fmtEventTimeHtml(ev.end_iso)}`;
             const ownersHtml = (ev.owners || [])
               .map(
                 (o) =>
@@ -1062,10 +1332,12 @@
 
             card.innerHTML = `
               <div class="event-bar" style="background:${barBg}"></div>
-              <div class="event-time">${timeText}</div>
+              <div class="event-header">
+                <div class="event-time">${timeHtml}</div>
+                <div class="event-owners">${ownersHtml}</div>
+              </div>
               <div class="event-title"></div>
               ${ev.location ? `<div class="event-loc"></div>` : ""}
-              <div class="event-owners">${ownersHtml}</div>
             `;
             card.querySelector(".event-title").textContent = ev.title;
             if (ev.location) card.querySelector(".event-loc").textContent = ev.location;
@@ -1119,9 +1391,16 @@
     return `<span class="plasma-pill ${plasmaOn ? "is-on" : ""}">${bolt} Plasma ${plasmaOn ? "On" : "Off"}</span>`;
   }
 
-  function renderWinix(data) {
+  function renderDyson(data) {
     if (!data) return;
-    state.winix = data;
+    state.dyson = data;
+    renderWinix(state.winix || { configured: false, devices: [] });
+  }
+
+  function renderWinix(data) {
+    if (data) state.winix = data;
+    const winixData = state.winix || { configured: false, devices: [] };
+    const dysonData = state.dyson || { configured: false, devices: [] };
 
     const summaryBadge = $("winix-summary-badge");
     const glanceBadge = $("glance-winix-badge");
@@ -1130,33 +1409,36 @@
     const grid = $("winix-grid");
     const miniList = $("glance-winix-list");
 
-    syncLabel.textContent = data.synced_at_utc ? `Synced ${fmtTimeShort(data.synced_at_utc)}` : "";
+    const latestSync = winixData.synced_at_utc || dysonData.synced_at_utc;
+    syncLabel.textContent = latestSync ? `Synced ${fmtTimeShort(latestSync)}` : "";
 
-    if (data.error) {
-      errBanner.textContent = data.error;
+    const errs = [winixData.error, dysonData.error].filter(Boolean);
+    if (errs.length) {
+      errBanner.textContent = errs.join(" · ");
       errBanner.classList.remove("hidden");
     } else {
       errBanner.classList.add("hidden");
     }
 
-    if (!data.configured) {
+    const anyConfigured = Boolean(winixData.configured || dysonData.configured);
+    if (!anyConfigured) {
       summaryBadge.textContent = "Not Configured";
       summaryBadge.className = "badge badge-muted";
       glanceBadge.textContent = "Setup";
       glanceBadge.className = "badge badge-muted";
       grid.innerHTML =
-        '<div class="meta-dim">Add <code>WINIX_USERNAME</code> and <code>WINIX_PASSWORD</code> to <code>.env</code> on your Pi to pull live filter life &amp; air quality.</div>';
-      miniList.innerHTML = '<div class="meta-dim">Add Winix credentials in .env</div>';
+        '<div class="meta-dim">Add <code>WINIX_*</code> or <code>DYSON_*</code> credentials to <code>.env</code> on your Pi to pull live filter life &amp; air quality.</div>';
+      miniList.innerHTML = '<div class="meta-dim">Add purifier credentials in .env</div>';
       return;
     }
 
-    const devices = data.devices || [];
+    const devices = [...(winixData.devices || []), ...(dysonData.devices || [])];
     if (devices.length === 0) {
       summaryBadge.textContent = "No Devices";
       summaryBadge.className = "badge badge-muted";
       glanceBadge.textContent = "0 Units";
       glanceBadge.className = "badge badge-muted";
-      grid.innerHTML = '<div class="meta-dim">No Winix Smart purifiers found on this account yet.</div>';
+      grid.innerHTML = '<div class="meta-dim">No air purifiers found yet.</div>';
       miniList.innerHTML = '<div class="meta-dim">No devices found</div>';
       return;
     }
@@ -1202,15 +1484,36 @@
           : d.air_quality === "good"
           ? "badge-ok"
           : "badge-muted";
+      const isDyson = d.brand === "dyson";
       const pctText = pct != null ? `${pct}%` : "--";
       const barWidth = pct != null ? `${pct}%` : "0%";
-      const hrsText =
-        d.filter_hours_used != null
-          ? `${d.filter_hours_used.toLocaleString()} / ${(d.filter_max_hours || 6480).toLocaleString()}h`
-          : "Hours N/A";
-      const modeText = d.power === "off" ? "Off" : (d.mode || "").toUpperCase();
+      const hrsText = isDyson
+        ? `HEPA ${d.hepa_filter_pct != null ? `${d.hepa_filter_pct}%` : "--"} · Carbon ${d.carbon_filter_pct != null ? `${d.carbon_filter_pct}%` : "--"}`
+        : d.filter_hours_used != null
+        ? `${d.filter_hours_used.toLocaleString()} / ${(d.filter_max_hours || 6480).toLocaleString()}h`
+        : "Hours N/A";
+      const modeText =
+        d.power === "off"
+          ? "Off"
+          : isDyson && d.heat_mode === "on" && d.heat_target_f != null
+          ? `HEAT ${d.heat_target_f}°`
+          : (d.mode || "").toUpperCase();
       const fanHtml = buildFanMeterHtml(d);
-      const plasmaHtml = buildPlasmaHtml(d);
+      const plasmaHtml = isDyson
+        ? `<span class="plasma-pill ${d.heat_mode === "on" ? "plasma-on" : "plasma-off"}">${
+            d.temp_f != null ? `${d.temp_f}°F` : "--°F"
+          }${d.humidity_pct != null ? ` · ${d.humidity_pct}%` : ""}</span>`
+        : buildPlasmaHtml(d);
+      const rightMetaText = isDyson
+        ? [
+            d.pm25 != null ? `PM2.5 ${d.pm25}` : null,
+            d.voc != null ? `VOC ${d.voc}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || modeText
+        : d.air_qvalue
+        ? `AQV ${d.air_qvalue}`
+        : modeText;
 
       // Detailed card in Ops-Center tab
       const card = document.createElement("div");
@@ -1236,10 +1539,10 @@
         </div>
         <div class="winix-meta-row">
           <span>${hrsText}</span>
-          <span>${d.air_qvalue ? `AQV ${d.air_qvalue}` : modeText}</span>
+          <span>${rightMetaText}</span>
         </div>
       `;
-      card.querySelector(".winix-name").textContent = d.alias || "Winix Purifier";
+      card.querySelector(".winix-name").textContent = d.alias || d.name || "Air Purifier";
       card.querySelector(".winix-sub").textContent = d.model || d.device_id || "";
       grid.appendChild(card);
 
@@ -1247,12 +1550,17 @@
       const aqKey = (d.air_quality || "unknown").toLowerCase();
       const aqPillCls =
         aqKey === "good" ? "aq-good" : aqKey === "fair" ? "aq-fair" : aqKey === "poor" ? "aq-poor" : "aq-unknown";
-      const aqLabel =
-        aqKey !== "unknown"
-          ? `AQ ${aqKey}${d.air_qvalue ? ` · ${d.air_qvalue}` : ""}`
-          : d.air_qvalue
-          ? `AQV ${d.air_qvalue}`
-          : modeText;
+      const aqLabel = isDyson
+        ? d.pm25 != null
+          ? `PM2.5 ${d.pm25}`
+          : aqKey !== "unknown"
+          ? `AQ ${aqKey}`
+          : modeText
+        : aqKey !== "unknown"
+        ? `AQ ${aqKey}${d.air_qvalue ? ` · ${d.air_qvalue}` : ""}`
+        : d.air_qvalue
+        ? `AQV ${d.air_qvalue}`
+        : modeText;
 
       const mini = document.createElement("div");
       mini.className = "winix-mini-card";
@@ -1280,7 +1588,7 @@
           </div>
         </div>
       `;
-      mini.querySelector(".winix-mini-name").textContent = d.alias || "Winix";
+      mini.querySelector(".winix-mini-name").textContent = d.alias || d.name || "Purifier";
       miniList.appendChild(mini);
     });
   }
@@ -1554,10 +1862,11 @@
   async function initialLoad() {
     await fetchHealth();
     try {
-      const [calRes, weatherRes, winixRes, stocksRes, commuteRes, plugRes, pondRes] = await Promise.all([
+      const [calRes, weatherRes, winixRes, dysonRes, stocksRes, commuteRes, plugRes, pondRes] = await Promise.all([
         fetch("/api/calendar"),
         fetch("/api/weather"),
         fetch("/api/winix"),
+        fetch("/api/dyson"),
         fetch("/api/stocks"),
         fetch("/api/commute"),
         fetch("/api/plug/status"),
@@ -1565,7 +1874,9 @@
       ]);
       if (calRes.ok) renderCalendar(await calRes.json());
       if (weatherRes.ok) renderWeather(await weatherRes.json());
+      if (dysonRes.ok) state.dyson = await dysonRes.json();
       if (winixRes.ok) renderWinix(await winixRes.json());
+      else if (state.dyson) renderDyson(state.dyson);
       if (stocksRes.ok) renderStocks(await stocksRes.json());
       if (commuteRes.ok) renderCommute(await commuteRes.json());
       if (plugRes.ok) renderPlug(await plugRes.json());
@@ -1595,6 +1906,7 @@
         if (msg.type === "snapshot" && msg.data) {
           renderCalendar(msg.data.calendar);
           renderWeather(msg.data.weather);
+          if (msg.data.dyson) state.dyson = msg.data.dyson;
           renderWinix(msg.data.winix);
           renderStocks(msg.data.stocks);
           renderCommute(msg.data.commute);
@@ -1606,6 +1918,8 @@
           renderWeather(msg.data);
         } else if (msg.type === "winix_update") {
           renderWinix(msg.data);
+        } else if (msg.type === "dyson_update") {
+          renderDyson(msg.data);
         } else if (msg.type === "stocks_update") {
           renderStocks(msg.data);
         } else if (msg.type === "commute_update") {
@@ -1646,8 +1960,12 @@
 
     $("btn-winix-refresh").addEventListener("click", async () => {
       try {
-        const res = await fetch("/api/winix/refresh", { method: "POST" });
-        if (res.ok) renderWinix(await res.json());
+        const [wRes, dRes] = await Promise.all([
+          fetch("/api/winix/refresh", { method: "POST" }),
+          fetch("/api/dyson/refresh", { method: "POST" }),
+        ]);
+        if (dRes.ok) state.dyson = await dRes.json();
+        if (wRes.ok) renderWinix(await wRes.json());
       } catch {
         setOnlineState(false);
       }

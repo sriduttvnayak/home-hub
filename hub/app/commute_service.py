@@ -16,6 +16,7 @@ from .config import Settings
 logger = logging.getLogger("hub.commute")
 
 OSRM_URL = "https://router.project-osrm.org/route/v1/driving/{olon},{olat};{dlon},{dlat}"
+TOMTOM_URL = "https://api.tomtom.com/routing/1/calculateRoute/{olat},{olon}:{dlat},{dlon}/json"
 GOOGLE_DM_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
 
 
@@ -75,6 +76,60 @@ class CommuteService:
             "synced_at_utc": None,
             "active_window": self.is_in_active_window(),
             "routes": [],
+        }
+
+    async def _fetch_tomtom_route(
+        self,
+        client: httpx.AsyncClient,
+        origin: Dict[str, Any],
+        dest: Dict[str, Any],
+        api_key: str,
+    ) -> Optional[Dict[str, Any]]:
+        url = TOMTOM_URL.format(
+            olat=origin["lat"],
+            olon=origin["lon"],
+            dlat=dest["lat"],
+            dlon=dest["lon"],
+        )
+        resp = await client.get(
+            url,
+            params={
+                "traffic": "true",
+                "travelMode": "car",
+                "routeType": "fastest",
+                "departAt": "now",
+                "key": api_key,
+            },
+        )
+        resp.raise_for_status()
+        routes = resp.json().get("routes") or []
+        if not routes:
+            return None
+        summary = routes[0].get("summary") or {}
+        dur_s = summary.get("travelTimeInSeconds")
+        if dur_s is None:
+            return None
+        delay_s = float(summary.get("trafficDelayInSeconds") or 0)
+        base_s = summary.get("noTrafficTravelTimeInSeconds")
+        if base_s is None:
+            base_s = max(1.0, float(dur_s) - delay_s)
+        dist_m = float(summary.get("lengthInMeters") or 0)
+        delay_ratio = (float(dur_s) / float(base_s)) if base_s else 1.0
+        traffic = (
+            "heavy"
+            if delay_ratio >= 1.35 or delay_s >= 600
+            else "moderate"
+            if delay_ratio >= 1.15 or delay_s >= 240
+            else "clear"
+        )
+        return {
+            "id": dest.get("id") or dest["name"],
+            "name": dest["name"],
+            "duration_min": max(1, round(float(dur_s) / 60.0)),
+            "distance_mi": round(dist_m / 1609.34, 1),
+            "traffic": traffic,
+            "traffic_delay_min": max(0, round(delay_s / 60.0)),
+            "live_traffic": True,
         }
 
     async def _fetch_google_route(
@@ -149,8 +204,15 @@ class CommuteService:
 
         origin = cfg["origin"]
         destinations = cfg.get("destinations") or []
+        ttkey = self.settings.tomtom_api_key.strip()
         gkey = self.settings.google_maps_api_key.strip()
-        provider = "Google Live Traffic" if gkey else "OSRM"
+        provider = (
+            "TomTom Live Traffic"
+            if ttkey
+            else "Google Live Traffic"
+            if gkey
+            else "OSRM"
+        )
 
         def _attach_style(route: Dict[str, Any], dest: Dict[str, Any]) -> Dict[str, Any]:
             for key in ("bg", "border", "color", "logo_url", "logo_svg"):
@@ -160,6 +222,10 @@ class CommuteService:
 
         async def _one(client: httpx.AsyncClient, dest: Dict[str, Any]) -> Dict[str, Any]:
             try:
+                if ttkey:
+                    res = await self._fetch_tomtom_route(client, origin, dest, ttkey)
+                    if res:
+                        return _attach_style(res, dest)
                 if gkey:
                     res = await self._fetch_google_route(client, origin, dest, gkey)
                     if res:

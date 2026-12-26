@@ -32,6 +32,7 @@ from app.calendar_service import _deduplicate_events, _parse_ics_bytes
 from app.commute_service import CommuteService
 from app.config import CalendarSource, Settings
 from app.db import HubDatabase
+from app.dyson_service import DysonService, _encode_dyson_password, parse_dyson_payloads
 from app.mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from app.sim_publisher import build_sim_payloads
 from app.stocks_service import PINNED_TICKERS, StocksService, compute_us_market_state
@@ -103,6 +104,59 @@ class TestWinixRegression(unittest.TestCase):
         empty = parse_winix_attributes({"A21": ""})
         self.assertIsNone(empty["filter_life_pct"])
         self.assertEqual(empty["filter_status"], "unknown")
+
+
+class TestDysonRegression(unittest.TestCase):
+    def test_hp04_state_and_env_parsing_and_password_encoding(self) -> None:
+        parsed = parse_dyson_payloads(
+            state_msg={
+                "product-state": {
+                    "fpwr": "ON",
+                    "auto": "ON",
+                    "nmod": "OFF",
+                    "fnsp": "0004",
+                    "oson": "ON",
+                    "hmod": "HEAT",
+                    "hmax": "2950",  # 295.0K -> ~71°F
+                    "hflr": "0082",
+                    "cflr": "0065",
+                }
+            },
+            env_msg={
+                "data": {
+                    "tact": "2943",  # 294.3K -> ~70°F
+                    "hact": "0046",
+                    "pm25": "0007",
+                    "pm10": "0011",
+                    "va10": "0003",
+                    "noxl": "0001",
+                }
+            },
+            name="Living Room HP04",
+            serial="ABC-US-1234567A",
+        )
+        self.assertEqual(parsed["brand"], "dyson")
+        self.assertEqual(parsed["power"], "on")
+        self.assertEqual(parsed["mode"], "auto")
+        self.assertEqual(parsed["heat_mode"], "on")
+        self.assertEqual(parsed["heat_target_f"], 71)
+        self.assertEqual(parsed["temp_f"], 70)
+        self.assertEqual(parsed["humidity_pct"], 46)
+        self.assertEqual(parsed["pm25"], 7)
+        self.assertEqual(parsed["air_quality"], "good")
+        self.assertEqual(parsed["hepa_filter_pct"], 82)
+        self.assertEqual(parsed["carbon_filter_pct"], 65)
+        self.assertEqual(parsed["filter_life_pct"], 65)
+        self.assertEqual(parsed["filter_status"], "ok")
+
+        # Raw 8-char Wi-Fi password gets base64-SHA512 hashed; already-hashed passes through
+        h = _encode_dyson_password("abcdefgh")
+        self.assertEqual(len(h), 88)
+        self.assertEqual(_encode_dyson_password(h), h)
+
+        with tempfile.TemporaryDirectory() as td:
+            svc = DysonService(Settings(cache_dir=td))
+            self.assertFalse(svc.is_configured())
 
 
 class TestStocksMarketStateRegression(unittest.TestCase):
@@ -257,6 +311,51 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
             self.assertEqual(by_id["school"]["duration_min"], 7)  # preserved from cache
             self.assertEqual(by_id["office"]["duration_min"], 15)  # updated
 
+    def test_commute_tomtom_live_traffic_parsing(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            commute_yaml = Path(td) / "commute.yaml"
+            commute_yaml.write_text(
+                "origin:\n  lat: 37.26\n  lon: -121.92\n"
+                "destinations:\n"
+                "  - id: adobe\n    name: Adobe\n    lat: 37.33\n    lon: -121.89\n",
+                encoding="utf-8",
+            )
+            cfg = Settings(cache_dir=td, commute_file=str(commute_yaml), tomtom_api_key="test-key")
+            svc = CommuteService(cfg)
+
+            class FakeResp:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {
+                        "routes": [
+                            {
+                                "summary": {
+                                    "lengthInMeters": 12070,
+                                    "travelTimeInSeconds": 1260,
+                                    "trafficDelayInSeconds": 360,
+                                    "noTrafficTravelTimeInSeconds": 900,
+                                }
+                            }
+                        ]
+                    }
+
+            async def fake_get(self_client, url, params=None):
+                self.assertIn("api.tomtom.com/routing/1/calculateRoute", url)
+                self.assertEqual(params.get("traffic"), "true")
+                return FakeResp()
+
+            with patch("httpx.AsyncClient.get", new=fake_get):
+                out = asyncio.run(svc.refresh())
+
+            self.assertEqual(out["provider"], "TomTom Live Traffic")
+            r0 = out["routes"][0]
+            self.assertTrue(r0["live_traffic"])
+            self.assertEqual(r0["duration_min"], 21)
+            self.assertEqual(r0["traffic"], "heavy")
+            self.assertEqual(r0["traffic_delay_min"], 6)
+
     def test_cardinal_directions_and_weather_secondary_fallback(self) -> None:
         self.assertEqual(_deg_to_cardinal(0), "N")
         self.assertEqual(_deg_to_cardinal(135), "SE")
@@ -273,7 +372,7 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
 
             primary_json = {
                 "current": {"temperature_2m": 55, "apparent_temperature": 53, "relative_humidity_2m": 70, "weather_code": 2, "wind_speed_10m": 6, "wind_direction_10m": 180, "wind_gusts_10m": 12},
-                "hourly": {"time": ["2026-12-25T10:00", "2026-12-25T11:00"], "temperature_2m": [55, 57], "weather_code": [2, 2], "precipitation_probability": [10, 20], "uv_index": [1.5, 2.5]},
+                "hourly": {"time": ["2026-12-25T10:00", "2026-12-25T11:00"], "temperature_2m": [55, 57], "weather_code": [2, 2], "precipitation_probability": [10, 20], "uv_index": [1.5, 2.5], "wind_speed_10m": [6.4, 11.8]},
                 "daily": {"time": ["2026-12-25"], "weather_code": [2], "temperature_2m_max": [60], "temperature_2m_min": [48], "precipitation_probability_max": [20], "uv_index_max": [3.0], "wind_speed_10m_max": [10], "wind_gusts_10m_max": [20], "sunrise": ["2026-12-25T07:19"], "sunset": ["2026-12-25T16:56"]},
             }
 
@@ -299,6 +398,12 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
 
             self.assertEqual(out["aqi"]["us_aqi"], 26)
             self.assertEqual(out["secondary_city"]["us_aqi"], 32)
+            self.assertTrue(out["hourly_uv_temp"])
+            self.assertEqual(out["hourly_uv_temp"][0]["icon"], "sun-cloud")
+            self.assertEqual(out["hourly_uv_temp"][0]["weather_code"], 2)
+            self.assertEqual(out["hourly_uv_temp"][0]["label"], "Partly Cloudy")
+            self.assertEqual(out["hourly_uv_temp"][0]["wind"], 6.4)
+            self.assertEqual(out["hourly_uv_temp"][1]["wind"], 11.8)
 
 
 class TestWyzePlugRegression(unittest.TestCase):
@@ -347,6 +452,9 @@ class TestStaticAssetsAndLogHygiene(unittest.TestCase):
         js = (static_dir / "js/app.js").read_text(encoding="utf-8")
         self.assertIn("getMoonPhaseInfo", js)
         self.assertIn("renderMoonSvg", js)
+        self.assertIn("buildWeatherBarInterior", js)
+        self.assertIn("WxGrad_rain", js)
+        self.assertIn("WxGrad_fog", js)
         self.assertIn("TBD · Placeholder", js)
         self.assertIn("function escapeHtml(", js)
 

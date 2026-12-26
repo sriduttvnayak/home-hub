@@ -21,6 +21,7 @@ from .calendar_service import CalendarService
 from .commute_service import CommuteService
 from .config import settings
 from .db import HubDatabase
+from .dyson_service import DysonService
 from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from .sim_publisher import build_sim_payloads, generate_seed_series
 from .stocks_service import StocksService, compute_us_market_state
@@ -176,6 +177,7 @@ db = HubDatabase(settings.db_path)
 calendar_service = CalendarService(settings)
 weather_service = WeatherService(settings)
 winix_service = WinixService(settings)
+dyson_service = DysonService(settings)
 stocks_service = StocksService(settings)
 commute_service = CommuteService(settings)
 wyze_service = WyzePlugService(settings)
@@ -210,6 +212,16 @@ async def _winix_loop() -> None:
         except Exception as exc:
             logger.warning("Winix loop error: %s", exc)
         await asyncio.sleep(settings.winix_refresh_seconds)
+
+
+async def _dyson_loop() -> None:
+    while True:
+        try:
+            data = await dyson_service.refresh()
+            await ws_manager.broadcast({"type": "dyson_update", "data": data})
+        except Exception as exc:
+            logger.warning("Dyson loop error: %s", exc)
+        await asyncio.sleep(settings.dyson_refresh_seconds)
 
 
 async def _stocks_loop() -> None:
@@ -270,6 +282,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_calendar_loop()),
         asyncio.create_task(_weather_loop()),
         asyncio.create_task(_winix_loop()),
+        asyncio.create_task(_dyson_loop()),
         asyncio.create_task(_stocks_loop()),
         asyncio.create_task(_commute_loop()),
         asyncio.create_task(_maintenance_loop()),
@@ -368,6 +381,18 @@ async def api_winix() -> Dict[str, Any]:
 async def api_winix_refresh() -> Dict[str, Any]:
     data = await winix_service.refresh()
     await ws_manager.broadcast({"type": "winix_update", "data": data})
+    return data
+
+
+@app.get("/api/dyson")
+async def api_dyson() -> Dict[str, Any]:
+    return dyson_service.get_cached()
+
+
+@app.post("/api/dyson/refresh")
+async def api_dyson_refresh() -> Dict[str, Any]:
+    data = await dyson_service.refresh()
+    await ws_manager.broadcast({"type": "dyson_update", "data": data})
     return data
 
 
@@ -491,6 +516,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     "calendar": calendar_service.get_cached(),
                     "weather": weather_service.get_cached(),
                     "winix": winix_service.get_cached(),
+                    "dyson": dyson_service.get_cached(),
                     "stocks": stocks_service.get_cached(),
                     "commute": commute_service.get_cached(),
                     "plug": wyze_service.get_cached(),

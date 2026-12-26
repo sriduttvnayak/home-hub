@@ -38,7 +38,8 @@ class Settings(BaseSettings):
     commute_file: str = "/config/commute.yaml"
     stocks_file: str = "/config/stocks.yaml"
     logos_dir: str = "/config/logos"
-    google_maps_api_key: str = ""  # Optional: enables live traffic in Get Around (falls back to free OSRM)
+    tomtom_api_key: str = ""       # Optional: free TomTom Routing API live traffic (2,500 req/day)
+    google_maps_api_key: str = ""  # Optional: Google Maps Distance Matrix live traffic (falls back to free OSRM)
 
     # MQTT (ADR-002 / PRD-01)
     mqtt_enabled: bool = True
@@ -73,6 +74,14 @@ class Settings(BaseSettings):
     winix_max_filter_hours: int = 6480   # 9 months rated HEPA life (24h * 270d)
     winix_warn_pct: int = 20
     winix_critical_pct: int = 10
+
+    # Dyson Local MQTT Purifier / Heater (e.g. HP04 — optional, set in .env)
+    dyson_name: str = "Dyson HP04"
+    dyson_host: str = ""
+    dyson_serial: str = ""
+    dyson_credential: str = ""
+    dyson_product_type: str = "527"
+    dyson_refresh_seconds: int = 300     # 5 min (100% local LAN MQTT)
 
     # Wyze Smart Plug (optional — iPad Pro 40%–70% battery cycling via Shortcuts)
     wyze_email: str = ""
