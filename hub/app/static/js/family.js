@@ -1,0 +1,351 @@
+import { state, $, fmtTimeShort, fmtEventTimeHtml, localDateKey, weatherSvg, escapeHtml } from "./core.js";
+import { renderAroundWeather } from "./around.js";
+
+/* ---------- Render Weather ---------- */
+function renderWeather(data) {
+  if (!data) return;
+  state.weather = data;
+  if ($("weather-location")) $("weather-location").textContent = data.location || "Local";
+  if (data.current) {
+    $("weather-icon").innerHTML = weatherSvg(data.current.icon);
+    $("weather-temp").textContent = `${data.current.temp}${data.units || "°"}`;
+    $("weather-desc").textContent = data.current.label || "";
+  }
+  const strip = $("weather-hourly-strip");
+  if (strip) {
+    strip.innerHTML = "";
+    (data.hourly_steps || []).forEach((h) => {
+      const slot = document.createElement("div");
+      slot.className = "hourly-slot";
+      slot.title = `${h.label} (${h.hour_label}): ${h.label_cond || ""}`;
+      slot.innerHTML = `
+        <span class="hourly-time">${h.label}</span>
+        <span class="hourly-mid">${weatherSvg(h.icon)}<span>${h.temp != null ? `${h.temp}°` : "--"}</span></span>
+        ${h.precip_pct >= 20 ? `<span class="hourly-precip">${h.precip_pct}%</span>` : ""}
+      `;
+      strip.appendChild(slot);
+    });
+  }
+  // Re-render calendar headers & Around tab so both stay in sync with weather/AQI
+  if (state.calendar) renderCalendar(state.calendar);
+  renderAroundWeather(data);
+}
+
+/* ---------- Render Markets / Stock Tickers (Today 50/50 View) ---------- */
+function buildSparklineSvg(points, isUp) {
+  if (!points || points.length < 2) return "";
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = max - min || 1;
+  const W = 48;
+  const H = 18;
+  const coords = points
+    .map((v, i) => {
+      const x = (i / (points.length - 1)) * W;
+      const y = H - ((v - min) / span) * (H - 4) - 2;
+      return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  const stroke = isUp ? "#34d399" : "#fb7185";
+  return `<svg class="ticker-spark" viewBox="0 0 ${W} ${H}"><path d="${coords}" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+function buildTickerTile(t) {
+  const up = t.change > 0;
+  const down = t.change < 0;
+  const cls = up ? "chg-up" : down ? "chg-down" : "chg-flat";
+  const sign = up ? "+" : "";
+  const priceStr =
+    t.price >= 1000
+      ? t.price.toLocaleString(undefined, { maximumFractionDigits: 0 })
+      : t.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const deltaStr = `${sign}${t.change.toFixed(2)}`;
+  const pctStr = `${sign}${t.change_pct.toFixed(2)}%`;
+
+  const el = document.createElement("div");
+  el.className = "ticker-tile";
+  el.title = `${t.name} (${t.symbol}) · Prev Close ${t.prev_close}`;
+  el.innerHTML = `
+    <div class="ticker-top">
+      <span class="ticker-sym">${t.display}</span>
+      <span class="ticker-chg ${cls}">${pctStr}</span>
+    </div>
+    <div class="ticker-mid">
+      <div>
+        <div class="ticker-price">${priceStr}</div>
+        <div class="ticker-delta ${cls}">${deltaStr}</div>
+      </div>
+      ${buildSparklineSvg(t.sparkline, !down)}
+    </div>
+  `;
+  return el;
+}
+
+function renderStocks(data) {
+  if (!data) return;
+  state.stocks = data;
+
+  const badge = $("market-state-badge");
+  const railBadge = $("rail-market-state");
+  const ms = data.market_state || "Closed";
+  const msCls =
+    ms === "Open"
+      ? "badge badge-ok"
+      : ms === "Pre-Market" || ms === "After Hours"
+      ? "badge badge-warn"
+      : "badge badge-muted";
+  if (badge) {
+    badge.textContent = ms;
+    badge.className = msCls;
+  }
+  if (railBadge) {
+    railBadge.textContent = ms;
+    railBadge.className = msCls;
+  }
+  if ($("markets-sync-label")) {
+    $("markets-sync-label").textContent = data.synced_at_utc
+      ? `Updated ${fmtTimeShort(data.synced_at_utc)}`
+      : "";
+  }
+
+  const pinnedGrid = $("stocks-pinned-grid");
+  if (pinnedGrid) {
+    pinnedGrid.innerHTML = "";
+    (data.pinned || []).forEach((t) => pinnedGrid.appendChild(buildTickerTile(t)));
+  }
+
+  // Compact right-rail list configured via config/stocks.yaml (rail_symbols)
+  const railList = $("rail-markets-list");
+  if (railList) {
+    const bySym = {};
+    [...(data.pinned || []), ...(data.watchlist || [])].forEach((t) => {
+      bySym[t.symbol] = t;
+    });
+    const railOrder =
+      Array.isArray(data.rail_symbols) && data.rail_symbols.length
+        ? data.rail_symbols
+        : (data.pinned || []).slice(0, 5).map((t) => t.symbol);
+    railList.innerHTML = "";
+    railOrder.forEach((sym) => {
+      const t = bySym[sym];
+      if (!t) return;
+      const up = t.change > 0;
+      const down = t.change < 0;
+      const cls = up ? "chg-up" : down ? "chg-down" : "chg-flat";
+      const sign = up ? "+" : "";
+      const priceStr =
+        t.price >= 1000
+          ? t.price.toLocaleString(undefined, { maximumFractionDigits: 0 })
+          : t.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const row = document.createElement("div");
+      row.className = "rail-ticker-row";
+      row.innerHTML = `
+        <span class="rail-ticker-sym">${t.display}</span>
+        <span class="rail-ticker-price">${priceStr}</span>
+        <span class="rail-ticker-pct ${cls}">${sign}${t.change_pct.toFixed(2)}%</span>
+      `;
+      railList.appendChild(row);
+    });
+  }
+
+  renderWatchlistPage();
+}
+
+function renderWatchlistPage() {
+  const watchGrid = $("stocks-watchlist-grid");
+  const dotsEl = $("stocks-cycle-dots");
+  if (!watchGrid || !state.stocks) return;
+
+  const all = state.stocks.watchlist || [];
+  const pageSize = 3;
+  const totalPages = Math.max(1, Math.ceil(all.length / pageSize));
+  state.stocksPage = state.stocksPage % totalPages;
+
+  const slice = all.slice(state.stocksPage * pageSize, (state.stocksPage + 1) * pageSize);
+  watchGrid.innerHTML = "";
+  slice.forEach((t) => watchGrid.appendChild(buildTickerTile(t)));
+
+  if (dotsEl) {
+    dotsEl.innerHTML = "";
+    for (let i = 0; i < totalPages; i++) {
+      const btn = document.createElement("button");
+      btn.className = `cycle-dot ${i === state.stocksPage ? "active" : ""}`;
+      btn.setAttribute("aria-label", `Watchlist page ${i + 1}`);
+      btn.onclick = () => {
+        state.stocksPage = i;
+        renderWatchlistPage();
+      };
+      dotsEl.appendChild(btn);
+    }
+  }
+}
+
+/* ---------- Render Family Calendar ---------- */
+function renderCalendar(data) {
+  if (!data) return;
+  state.calendar = data;
+
+  $("calendar-demo-badge").classList.toggle("hidden", !data.demo_mode);
+  $("calendar-sync-label").textContent = data.synced_at_utc
+    ? `Synced ${fmtTimeShort(data.synced_at_utc)}`
+    : "";
+
+  // Person filter pills
+  const filterEl = $("person-filters");
+  const people = data.people || [];
+  filterEl.innerHTML = "";
+  const allBtn = document.createElement("button");
+  allBtn.className = `chip ${state.selectedPerson === "ALL" ? "active" : ""}`;
+  allBtn.textContent = "All";
+  allBtn.onclick = () => {
+    state.selectedPerson = "ALL";
+    renderCalendar(state.calendar);
+  };
+  filterEl.appendChild(allBtn);
+
+  people.forEach((p) => {
+    const b = document.createElement("button");
+    b.className = `chip ${state.selectedPerson === p.name ? "active" : ""}`;
+    b.innerHTML = `<span class="chip-dot" style="background:${escapeHtml(p.color)}"></span>${escapeHtml(p.name)}`;
+    b.onclick = () => {
+      state.selectedPerson = p.name;
+      renderCalendar(state.calendar);
+    };
+    filterEl.appendChild(b);
+  });
+
+  // Build day columns
+  const board = $("calendar-board");
+  const layout = $("family-layout");
+  const marketsCard = $("today-markets-card");
+  const railMarketsCard = $("rail-markets-card");
+  const isTodayMode = state.calMode === "today";
+  const isThreeDay = state.calMode === "3day";
+  const numDays = isTodayMode ? 1 : isThreeDay ? 3 : 5;
+  board.classList.toggle("today-only", isTodayMode);
+  board.classList.toggle("three-day", isThreeDay);
+  if (layout) layout.classList.toggle("is-today-mode", isTodayMode);
+  if (marketsCard) marketsCard.classList.toggle("hidden", !isTodayMode);
+  if (railMarketsCard) railMarketsCard.classList.toggle("hidden", isTodayMode);
+  board.innerHTML = "";
+
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+
+  const events = (data.events || []).filter((ev) => {
+    if (state.selectedPerson === "ALL") return true;
+    return (ev.owners || []).some((o) => o.name === state.selectedPerson);
+  });
+
+  const dailyByDate = {};
+  ((state.weather && state.weather.daily) || []).forEach((w) => {
+    dailyByDate[w.date] = w;
+  });
+  const windUnit = (state.weather && state.weather.wind_units) || "mph";
+
+  for (let i = 0; i < numDays; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() + i);
+    const key = localDateKey(d);
+    const dayEvents = events.filter((e) => e.date === key);
+    const wx = dailyByDate[key];
+
+    let wxHtml = "";
+    if (wx) {
+      const uvVal = wx.uv_max != null ? Math.round(wx.uv_max) : null;
+      const uvCls = uvVal >= 8 ? "uv-very-high" : uvVal >= 6 ? "uv-high" : "";
+      const rightMeta =
+        wx.precip_pct >= 20
+          ? `<span class="day-wx-rain">${wx.precip_pct}%</span>`
+          : `<span class="day-wx-cond">${wx.label}</span>`;
+      const windText =
+        wx.wind_max != null
+          ? wx.gust_max != null
+            ? `Wind ${wx.wind_max}/${wx.gust_max} ${windUnit}`
+            : `Wind ${wx.wind_max} ${windUnit}`
+          : "";
+      wxHtml = `
+        <div class="day-wx" title="${wx.label} · High ${wx.high}° / Low ${wx.low}°">
+          <div class="day-wx-row1">
+            <span class="day-wx-main">${weatherSvg(wx.icon)}<span>${wx.high}°<span class="day-wx-low">/${wx.low}°</span></span></span>
+            ${rightMeta}
+          </div>
+          <div class="day-wx-row2">
+            <span class="${uvCls}">${uvVal != null ? `UV ${uvVal}` : ""}</span>
+            <span>${windText}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const col = document.createElement("div");
+    col.className = `day-col ${i === 0 ? "is-today" : ""}`;
+    const dow = i === 0 ? "Today" : d.toLocaleDateString([], { weekday: "short" });
+    const monthDay = d.toLocaleDateString([], { month: "short", day: "numeric" });
+
+    col.innerHTML = `
+      <div class="day-header">
+        <div class="day-header-top">
+          <span class="day-dow">${dow}</span>
+          <span class="day-num">${monthDay}</span>
+        </div>
+        ${wxHtml}
+      </div>
+      <div class="day-events"></div>
+    `;
+
+    const container = col.querySelector(".day-events");
+    if (dayEvents.length === 0) {
+      container.innerHTML = '<div class="day-empty">No events</div>';
+    } else {
+      dayEvents.forEach((ev) => {
+        const card = document.createElement("div");
+        const colors = (ev.owners || []).map((o) => o.color);
+        const barBg =
+          colors.length > 1
+            ? `linear-gradient(180deg, ${colors[0]}, ${colors[1]})`
+            : colors[0] || "#38bdf8";
+
+        if (ev.all_day) {
+          card.className = "event-card is-all-day";
+          const ownerNames = (ev.owners || []).map((o) => o.name).join(", ");
+          card.title = `All Day · ${ev.title}${ownerNames ? ` (${ownerNames})` : ""}`;
+          const dotsHtml = (ev.owners || [])
+            .map((o) => `<span class="owner-dot-xs" style="background:${o.color}" title="${o.name}"></span>`)
+            .join("");
+          card.innerHTML = `
+            <div class="event-bar" style="background:${barBg}"></div>
+            <div class="event-title"></div>
+            <span class="event-owner-dots">${dotsHtml}</span>
+          `;
+          card.querySelector(".event-title").textContent = ev.title;
+        } else {
+          card.className = "event-card";
+          const timeHtml = `${fmtEventTimeHtml(ev.start_iso)} – ${fmtEventTimeHtml(ev.end_iso)}`;
+          const ownersHtml = (ev.owners || [])
+            .map(
+              (o) =>
+                `<span class="owner-tag" style="border:1px solid ${o.color}55;color:${o.color}">${o.name}</span>`
+            )
+            .join("");
+
+          card.innerHTML = `
+            <div class="event-bar" style="background:${barBg}"></div>
+            <div class="event-header">
+              <div class="event-time">${timeHtml}</div>
+              <div class="event-owners">${ownersHtml}</div>
+            </div>
+            <div class="event-title"></div>
+            ${ev.location ? `<div class="event-loc"></div>` : ""}
+          `;
+          card.querySelector(".event-title").textContent = ev.title;
+          if (ev.location) card.querySelector(".event-loc").textContent = ev.location;
+        }
+        container.appendChild(card);
+      });
+    }
+    board.appendChild(col);
+  }
+}
+
+export { renderWeather, renderStocks, renderWatchlistPage, renderCalendar };

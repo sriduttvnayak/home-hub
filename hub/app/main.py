@@ -17,12 +17,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .api_health import build_integrations_health
 from .calendar_service import CalendarService
 from .commute_service import CommuteService
 from .config import settings
 from .db import HubDatabase
 from .dyson_service import DysonService
 from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
+from .pi_metrics import read_pi_metrics as _read_pi_metrics
 from .sim_publisher import build_sim_payloads, generate_seed_series
 from .stocks_service import StocksService, compute_us_market_state
 from .weather_service import WeatherService
@@ -54,6 +56,9 @@ class ConnectionManager:
     def disconnect(self, ws: WebSocket) -> None:
         self._connections.discard(ws)
 
+    def has_clients(self) -> bool:
+        return bool(self._connections)
+
     async def broadcast(self, message: Dict[str, Any]) -> None:
         dead: List[WebSocket] = []
         for ws in list(self._connections):
@@ -63,113 +68,6 @@ class ConnectionManager:
                 dead.append(ws)
         for ws in dead:
             self._connections.discard(ws)
-
-
-def _read_pi_cpu_temp_c() -> Optional[float]:
-    thermal = Path("/sys/class/thermal/thermal_zone0/temp")
-    if thermal.exists():
-        try:
-            return round(int(thermal.read_text().strip()) / 1000.0, 1)
-        except Exception:
-            return None
-    return None
-
-
-def _read_pi_metrics() -> Dict[str, Any]:
-    """Read live Pi 5 host metrics from /proc & /sys (zero extra dependencies)."""
-    metrics: Dict[str, Any] = {
-        "cpu_temp_c": _read_pi_cpu_temp_c(),
-        "cpu_load_pct": None,
-        "ram_used_pct": None,
-        "ram_used_gb": None,
-        "ram_total_gb": None,
-        "disk_used_pct": None,
-        "host_uptime_s": None,
-        "fan_rpm": None,
-        "wifi_rssi_dbm": None,
-        "wifi_signal_pct": None,
-        "undervoltage": None,
-    }
-    try:
-        load1 = float(Path("/proc/loadavg").read_text().split()[0])
-        cores = os.cpu_count() or 4
-        metrics["cpu_load_pct"] = min(100, round((load1 / cores) * 100))
-    except Exception:
-        pass
-
-    try:
-        mem: Dict[str, int] = {}
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            parts = line.split(":")
-            if len(parts) == 2:
-                val = parts[1].strip().split()[0]
-                if val.isdigit():
-                    mem[parts[0]] = int(val)  # kB
-        total_kb = mem.get("MemTotal", 0)
-        avail_kb = mem.get("MemAvailable", mem.get("MemFree", 0))
-        if total_kb > 0:
-            used_kb = max(0, total_kb - avail_kb)
-            metrics["ram_used_pct"] = round((used_kb / total_kb) * 100)
-            metrics["ram_used_gb"] = round(used_kb / (1024 * 1024), 1)
-            metrics["ram_total_gb"] = round(total_kb / (1024 * 1024), 1)
-    except Exception:
-        pass
-
-    try:
-        metrics["host_uptime_s"] = int(float(Path("/proc/uptime").read_text().split()[0]))
-    except Exception:
-        pass
-
-    try:
-        usage = shutil.disk_usage("/data")
-        if usage.total > 0:
-            metrics["disk_used_pct"] = round((usage.used / usage.total) * 100)
-    except Exception:
-        pass
-
-    # Active Cooler Fan RPM (pwmfan) & Power Undervoltage Alarm (rpi_volt) via hwmon
-    try:
-        hwmon_root = Path("/sys/class/hwmon")
-        if hwmon_root.exists():
-            for entry in hwmon_root.iterdir():
-                name_file = entry / "name"
-                if not name_file.exists():
-                    continue
-                name = name_file.read_text().strip()
-                if name == "pwmfan":
-                    fan_file = entry / "fan1_input"
-                    if fan_file.exists():
-                        metrics["fan_rpm"] = int(fan_file.read_text().strip())
-                elif name == "rpi_volt":
-                    alarm_file = entry / "in0_lcrit_alarm"
-                    if alarm_file.exists():
-                        metrics["undervoltage"] = int(alarm_file.read_text().strip()) != 0
-    except Exception:
-        pass
-
-    # Wi-Fi signal strength (% + dBm) on wlan0 from mounted host /proc/1/net/wireless
-    try:
-        for wpath in (Path("/host/proc_net/wireless"), Path("/proc/net/wireless")):
-            if not wpath.exists():
-                continue
-            for line in wpath.read_text().splitlines():
-                if "wlan0:" in line:
-                    cols = line.split()
-                    if len(cols) >= 4:
-                        link_q = float(cols[2].rstrip("."))
-                        rssi = int(float(cols[3].rstrip(".")))
-                        metrics["wifi_rssi_dbm"] = rssi
-                        if 0 < link_q <= 70:
-                            metrics["wifi_signal_pct"] = min(100, round((link_q / 70.0) * 100))
-                        else:
-                            metrics["wifi_signal_pct"] = max(0, min(100, round((rssi + 90) * 100 / 60)))
-                        break
-            if metrics["wifi_signal_pct"] is not None:
-                break
-    except Exception:
-        pass
-
-    return metrics
 
 
 ws_manager = ConnectionManager()
@@ -184,11 +82,32 @@ wyze_service = WyzePlugService(settings)
 mqtt_worker = MQTTWorker(settings, db, ws_manager.broadcast)
 
 
+def _is_night_quiet_hours(now_local: Optional[datetime] = None) -> bool:
+    """True during kiosk Night Mode (default 10 PM – 6 AM local time)."""
+    now_local = now_local or datetime.now(ZoneInfo(settings.timezone))
+    h = now_local.hour
+    start_h, end_h = settings.night_start_hour, settings.night_end_hour
+    return (h >= start_h or h < end_h) if start_h > end_h else (start_h <= h < end_h)
+
+
+def _should_poll_cloud(has_cached_data: bool) -> bool:
+    """Skip background cloud API calls during Night Mode or when no dashboard client is connected."""
+    if not has_cached_data:
+        return True
+    if _is_night_quiet_hours():
+        return False
+    if not ws_manager.has_clients():
+        return False
+    return True
+
+
 async def _calendar_loop() -> None:
     while True:
         try:
-            data = await calendar_service.refresh()
-            await ws_manager.broadcast({"type": "calendar_update", "data": data})
+            has_cache = bool((calendar_service.get_cached() or {}).get("synced_at_utc"))
+            if _should_poll_cloud(has_cache):
+                data = await calendar_service.refresh()
+                await ws_manager.broadcast({"type": "calendar_update", "data": data})
         except Exception as exc:
             logger.warning("Calendar loop error: %s", exc)
         await asyncio.sleep(settings.calendar_refresh_seconds)
@@ -197,8 +116,10 @@ async def _calendar_loop() -> None:
 async def _weather_loop() -> None:
     while True:
         try:
-            data = await weather_service.refresh()
-            await ws_manager.broadcast({"type": "weather_update", "data": data})
+            has_cache = bool((weather_service.get_cached() or {}).get("synced_at_utc"))
+            if _should_poll_cloud(has_cache):
+                data = await weather_service.refresh()
+                await ws_manager.broadcast({"type": "weather_update", "data": data})
         except Exception as exc:
             logger.warning("Weather loop error: %s", exc)
         await asyncio.sleep(settings.weather_refresh_seconds)
@@ -207,8 +128,10 @@ async def _weather_loop() -> None:
 async def _winix_loop() -> None:
     while True:
         try:
-            data = await winix_service.refresh()
-            await ws_manager.broadcast({"type": "winix_update", "data": data})
+            has_cache = bool((winix_service.get_cached() or {}).get("synced_at_utc"))
+            if _should_poll_cloud(has_cache):
+                data = await winix_service.refresh()
+                await ws_manager.broadcast({"type": "winix_update", "data": data})
         except Exception as exc:
             logger.warning("Winix loop error: %s", exc)
         await asyncio.sleep(settings.winix_refresh_seconds)
@@ -227,8 +150,10 @@ async def _dyson_loop() -> None:
 async def _stocks_loop() -> None:
     while True:
         try:
-            data = await stocks_service.refresh()
-            await ws_manager.broadcast({"type": "stocks_update", "data": data})
+            has_cache = bool((stocks_service.get_cached() or {}).get("synced_at_utc"))
+            if _should_poll_cloud(has_cache):
+                data = await stocks_service.refresh()
+                await ws_manager.broadcast({"type": "stocks_update", "data": data})
         except Exception as exc:
             logger.warning("Stocks loop error: %s", exc)
         # Poll every 3 min while US market is open/extended, every 15 min when closed
@@ -237,16 +162,14 @@ async def _stocks_loop() -> None:
 
 
 async def _commute_loop() -> None:
-    """Refresh Get Around driving times once every 30 minutes between 7:00 AM and 8:00 PM."""
-    while True:
-        try:
-            cached_routes = commute_service.get_cached().get("routes") or []
-            if commute_service.is_in_active_window() or not cached_routes:
-                data = await commute_service.refresh()
-                await ws_manager.broadcast({"type": "commute_update", "data": data})
-        except Exception as exc:
-            logger.warning("Commute loop error: %s", exc)
-        await asyncio.sleep(1800)  # 30 minutes
+    """Seed initial commute routes once on cold boot; ongoing updates happen on-demand when viewing Around."""
+    try:
+        cached_routes = commute_service.get_cached().get("routes") or []
+        if not cached_routes:
+            data = await commute_service.refresh(force_live=False, source="auto")
+            await ws_manager.broadcast({"type": "commute_update", "data": data})
+    except Exception as exc:
+        logger.warning("Commute seed error: %s", exc)
 
 
 async def _maintenance_loop() -> None:
@@ -299,6 +222,9 @@ app = FastAPI(title=settings.hub_name, lifespan=lifespan)
 @app.middleware("http")
 async def _no_cache_static(request, call_next):
     response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     path = request.url.path
     if path == "/" or path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -414,8 +340,11 @@ async def api_commute() -> Dict[str, Any]:
 
 
 @app.post("/api/commute/refresh")
-async def api_commute_refresh() -> Dict[str, Any]:
-    data = await commute_service.refresh()
+async def api_commute_refresh(source: str = Query(default="manual")) -> Dict[str, Any]:
+    if source == "tab":
+        data = await commute_service.refresh(force_live=False, source="tab")
+    else:
+        data = await commute_service.refresh(force_live=True, source="manual")
     await ws_manager.broadcast({"type": "commute_update", "data": data})
     return data
 
@@ -427,6 +356,20 @@ async def api_plug_status(refresh: bool = Query(default=False)) -> Dict[str, Any
         await ws_manager.broadcast({"type": "plug_update", "data": data})
         return data
     return wyze_service.get_cached()
+
+
+@app.get("/api/integrations/health")
+async def api_integrations_health() -> Dict[str, Any]:
+    return build_integrations_health(
+        settings=settings,
+        calendar_data=calendar_service.get_cached(),
+        weather_data=weather_service.get_cached(),
+        stocks_data=stocks_service.get_cached(),
+        commute_data=commute_service.get_cached(),
+        winix_data=winix_service.get_cached(),
+        dyson_data=dyson_service.get_cached(),
+        wyze_data=wyze_service.get_cached(),
+    )
 
 
 @app.post("/api/plug/on")
@@ -463,13 +406,20 @@ async def api_pond_history(
     return {"hours": hours, "count": len(points), "points": points}
 
 
+ALLOWED_SIM_MODES = {"ok", "warn", "critical", "fault", "safe_mode", "offline", "seed24h", "seed7d"}
+
+
 class SimRequest(BaseModel):
     mode: str = "ok"  # ok | warn | critical | fault | safe_mode | offline | seed24h | seed7d
 
 
 @app.post("/api/pond/simulate")
 async def api_pond_simulate(req: SimRequest) -> Dict[str, Any]:
-    mode = req.mode.lower()
+    from fastapi import HTTPException
+
+    mode = req.mode.lower().strip()
+    if mode not in ALLOWED_SIM_MODES:
+        raise HTTPException(status_code=400, detail=f"Unsupported simulation mode: {mode}")
     if mode in ("seed24h", "seed7d"):
         hours = 24 if mode == "seed24h" else 168
         step = 15 if mode == "seed24h" else 60

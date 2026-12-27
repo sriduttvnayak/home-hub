@@ -2,7 +2,11 @@
 
 [![CI](https://github.com/sriduttvnayak/home-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/sriduttvnayak/home-hub/actions/workflows/ci.yml)
 
-An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard (**Family · Around · Ops-Center**) to a repurposed **USB-C iPad Pro** while ingesting local sensor telemetry over **MQTT + SQLite (WAL mode)**.
+Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard (**Family · Around · Ops-Center**) to a repurposed **USB-C iPad Pro**, with local MQTT + SQLite (WAL) sensor telemetry.
+
+- **Agent / Contributor Guide:** [`AGENTS.md`](AGENTS.md)
+- **Backend Architecture & Contracts:** [`hub/app/README.md`](hub/app/README.md)
+- **Frontend ES Modules & Power Rules:** [`hub/app/static/README.md`](hub/app/static/README.md)
 
 ## Screenshots *(Demo Data)*
 
@@ -10,25 +14,20 @@ An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboa
 |---|---|
 | ![Family 3-Day View](docs/screenshots/01-family-3day.png) | ![Family Today & Markets](docs/screenshots/02-family-today-markets.png) |
 
-| Around — Wind Map, AQI, Commute & Starry-Sky Charts | Ops-Center — MQTT Pond Telemetry & Winix Air Quality |
+| Around — Wind Map, AQI, Commute & Starry-Sky Charts | Ops-Center — MQTT Pond Telemetry & Air Purifiers |
 |---|---|
 | ![Around Tab](docs/screenshots/03-around-weather-commute.png) | ![Ops-Center Tab](docs/screenshots/04-robops-telemetry.png) |
 
-**Hourly Temp/UV & Living Sky-Phase Detail** *(daylight → golden hour → twilight → starry night with real-time moon phase & shooting stars)*:
-
 ![Hourly Temp/UV Starry-Sky Chart](docs/screenshots/05-temp-uv-sky-zoom.png)
-
-**Get Around — Configurable 4-Destination Drive Times** *(auto-updates every 30 min, 7 AM–8 PM, with custom icons/logos in gitignored `config/commute.yaml`)*:
 
 ![Get Around Drive Times](docs/screenshots/06-get-around-commute-zoom.png)
 
-## Architecture
+## Highlights
 
-- **Decoupled HMI + Edge Compute:** Headless Raspberry Pi 5 runs Docker Compose (`eclipse-mosquitto` + `fastapi` hub) on local LAN; iPad Pro loads the zero-CDN PWA in Guided Access kiosk mode with automatic reload on new deploys (`boot_id` + `Cache-Control: no-store`).
-- **Family Tab:** Hub-side aggregation of **Google Calendar** and **Apple iCloud** feeds (`.ics` + CalDAV) with cross-calendar deduplication, `3 Days` / `5 Days` / `Today` views, embedded daily forecast/UV/wind, live **Markets** (US holiday & early-close guarded), **Winix C545** live air quality & filter life, and a 2-row **Pi 5 Hardware Health** header (`CPU Temp/Load, RAM, Uptime, Disk, Fan RPM, Wi-Fi %, Undervoltage`).
-- **Around Tab:** Live **Windy NOAA HRRR** Clouds & Wind map, **US AQI** card, configurable **Get Around** driving-time tiles (7 AM–8 PM auto-refresh), 6-day high-contrast local forecast, and **Temp/UV + living sky-phase charts** (daylight, dawn/dusk, twilight, starry night with real-time astronomical moon phase) for your primary & optional secondary city.
-- **Ops-Center Tab:** MQTT + SQLite WAL telemetry pipeline for backyard sensors with 24h/7d inline SVG charts, hardware-fault vs. water-quality separation, `SIM` test mode, and Winix purifier diagnostics.
-- **Privacy by Default:** All personal credentials, locations, calendars, commute destinations, custom logos, and stock watchlists live exclusively in **gitignored** local files (`.env`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/logos/`).
+- **Decoupled HMI + Edge Compute:** Docker Compose (`eclipse-mosquitto` + `fastapi`) on Pi 5; zero-CDN, zero-build ES-module PWA on iPad Pro with auto-reload on deploy (`boot_id` + `Cache-Control: no-store`).
+- **Minimalist Design & Power Savings:** Borderless nested tiles, micro-dot chart legend (`• Temp • UV • Wind`), flatter weather bars, thinner trimmed UV curve (hidden when peak UV `< 1`), de-duplicated High/Low labels, static `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX` fan badges, zero infinite CSS animations, on-demand Windy `▶ Play` (unloaded when hidden), and minute-aligned clock.
+- **API & Key Hygiene:** Night Mode (10 PM–6 AM) + idle cloud-poll pause, scheduled TomTom live traffic (US federal holidays, `exclude_days`, 7d OSRM cache, 15m tab TTL, 60s manual cooldown), **`GET /api/integrations/health`** (secret-free status for all 7 integrations), and **Wyze 1-year key expiry tracking** (`WYZE_KEY_CREATED_DATE`).
+- **Security & Privacy by Default:** Security headers (`nosniff`, `no-referrer`, `SAMEORIGIN`), strict input/mode allowlists, HTML escaping, MQTT non-object JSON rejection, parameterized SQLite queries, and gitignored local configs (`.env`, `config/*.yaml`, `config/logos/`).
 
 ## Quick Start (Raspberry Pi 5)
 
@@ -36,41 +35,36 @@ An always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboa
    ```bash
    ssh <user>@<pi-host> 'bash -s' < scripts/pi-harden.sh
    ```
-   *(Reboot once after Docker install so your user's `docker` group and headless `config.txt` tweaks take effect.)*
-
-2. **Deploy from your laptop:**
+2. **Deploy from laptop:**
    ```bash
    ./scripts/deploy-to-pi.sh <user>@<pi-host>
    ```
-
-3. **Configure your private local files on the Pi** (all gitignored & preserved across deploys):
+3. **Configure private files on the Pi** (preserved across deploys):
    ```bash
-   ssh <user>@<pi-host>
    cd ~/home-robotics-hub
    cp .env.example .env && chmod 600 .env
    cp config/calendars.example.yaml config/calendars.yaml && chmod 600 config/calendars.yaml
    cp config/commute.example.yaml config/commute.yaml && chmod 600 config/commute.yaml
    cp config/stocks.example.yaml config/stocks.yaml && chmod 600 config/stocks.yaml
+   docker compose up -d hub
    ```
-   Edit those files with your hub name, primary/secondary city coordinates, `.ics` feeds, destinations (optional PNG logos go in `config/logos/`), and stock tickers, then run `docker compose up -d hub`.
-
-4. **Run the regression test suite:**
+4. **Run tests (90 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
    ```bash
+   # Fast randomized check (defaults to 30/90 tests)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
-     python -m unittest discover -s /repo/tests -v
+     python scripts/run-tests.py
+
+   # Full shuffled suite (CI runs all 90 on every push/PR)
+   docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
+     python scripts/run-tests.py --all -v
    ```
 
-## Canonical MQTT Schemas
+## iPad Pro Kiosk Setup (Guided Access + 40%–70% Smart Plug)
 
-- `pond/telemetry` (QoS 1, retained): `ts_utc`, `device_id`, `sim_mode`, `metrics.{ph,tds_ppm,turbidity_ntu,water_temp_c}`, `alert_state`, `sensor_fault_flags`
-- `pond/health` (QoS 1, retained, LWT sets `status: "offline"`): `ts_utc`, `device_id`, `status`, `uptime_s`, `rssi_dbm`, `reset_reason`, `crash_count`
-
-## iPad Pro Kiosk Setup (Guided Access + 20%–80% Smart Plug)
-
-1. Open `http://<pi-ip>:8080` in Safari on the iPad Pro → Share → **Add to Home Screen** → launch full-screen.
-2. Disable unused background drains (Bluetooth, Location, Siri, iCloud Photos, Background App Refresh) and set daytime brightness to **45–55%**.
-3. Enable **Guided Access** (*Settings → Accessibility → Guided Access*) to lock full-screen.
-4. Add two **Apple Shortcuts** automations:
-   - **10:00 PM:** Set Brightness to `0%` + Turn Low Power Mode `On`.
-   - **6:00 AM:** Set Brightness to `50%` + Turn Low Power Mode `Off`.
-   - **Battery > 80% / < 20%:** Toggle your smart plug Off / On to protect the battery during 24/7 operation.
+1. Open `http://<pi-ip>:8080` in Safari → Share → **Add to Home Screen** → launch full-screen.
+2. Disable Bluetooth, Location, Siri, iCloud Photos, and Background App Refresh; enable **Limit Frame Rate (60 Hz)**; set daytime brightness to **45–55%**.
+3. Enable **Guided Access** (*Settings → Accessibility → Guided Access*).
+4. Add Apple Shortcuts automations:
+   - **10:00 PM:** Set Brightness `0%` + Low Power Mode `On` (optional: `Lock Screen` for ~0.2 W true sleep if you don't need hands-off 6 AM wake).
+   - **6:00 AM:** Set Brightness `50%` + Low Power Mode `Off`.
+   - **Battery > 70% / < 40%:** Toggle smart plug Off / On to protect battery health during 24/7 operation.

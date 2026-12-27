@@ -29,7 +29,7 @@ if str(HUB_DIR) not in sys.path:
     sys.path.insert(0, str(HUB_DIR))
 
 from app.calendar_service import _deduplicate_events, _parse_ics_bytes
-from app.commute_service import CommuteService
+from app.commute_service import CommuteService, is_us_federal_holiday
 from app.config import CalendarSource, Settings
 from app.db import HubDatabase
 from app.dyson_service import DysonService, _encode_dyson_password, parse_dyson_payloads
@@ -287,7 +287,7 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
                 "  - id: office\n    name: Office\n    lat: 37.7897\n    lon: -122.3972\n",
                 encoding="utf-8",
             )
-            cfg = Settings(cache_dir=td, commute_file=str(commute_yaml), google_maps_api_key="")
+            cfg = Settings(cache_dir=td, commute_file=str(commute_yaml), tomtom_api_key="", google_maps_api_key="")
             svc = CommuteService(cfg)
             svc._latest = {
                 "configured": True,
@@ -355,6 +355,127 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
             self.assertEqual(r0["duration_min"], 21)
             self.assertEqual(r0["traffic"], "heavy")
             self.assertEqual(r0["traffic_delay_min"], 6)
+
+    def test_commute_live_traffic_schedule_and_us_holidays(self) -> None:
+        from datetime import date
+
+        self.assertTrue(is_us_federal_holiday(date(2026, 12, 25)))  # Christmas Day (Fri)
+        self.assertTrue(is_us_federal_holiday(date(2026, 7, 3)))    # Observed July 4 (Fri)
+        self.assertTrue(is_us_federal_holiday(date(2026, 11, 26)))  # Thanksgiving (4th Thu)
+        self.assertFalse(is_us_federal_holiday(date(2026, 12, 29))) # Regular Tuesday
+
+        tz = ZoneInfo("America/Los_Angeles")
+        with tempfile.TemporaryDirectory() as td:
+            svc = CommuteService(Settings(cache_dir=td, timezone="America/Los_Angeles"))
+
+            commute_dest = {"id": "office", "live_traffic_schedule": {"weekdays": "07:00-10:00", "exclude_days": ["fri"]}}
+            school_dest = {"id": "school", "live_traffic_schedule": {"weekdays": "07:00-10:00"}}
+            shop_dest = {
+                "id": "shop",
+                "live_traffic_schedule": {
+                    "weekdays": "14:30-20:30",
+                    "weekends_holidays": "08:30-20:30",
+                },
+            }
+
+            # Weekday (Tue Dec 29, 2026) 8:30 AM -> commute & school live, shop non-live
+            tue_am = datetime(2026, 12, 29, 8, 30, tzinfo=tz)
+            self.assertTrue(svc.should_use_live_traffic(commute_dest, tue_am))
+            self.assertTrue(svc.should_use_live_traffic(school_dest, tue_am))
+            self.assertFalse(svc.should_use_live_traffic(shop_dest, tue_am))
+
+            # Regular Friday (Fri Dec 18, 2026) 8:30 AM -> office excluded, school still live
+            fri_am = datetime(2026, 12, 18, 8, 30, tzinfo=tz)
+            self.assertFalse(svc.should_use_live_traffic(commute_dest, fri_am))
+            self.assertTrue(svc.should_use_live_traffic(school_dest, fri_am))
+
+            # Weekday (Tue Dec 29, 2026) 3:00 PM -> commute non-live, shop live
+            tue_pm = datetime(2026, 12, 29, 15, 0, tzinfo=tz)
+            self.assertFalse(svc.should_use_live_traffic(commute_dest, tue_pm))
+            self.assertTrue(svc.should_use_live_traffic(shop_dest, tue_pm))
+
+            # US Holiday (Fri Dec 25, 2026) 9:00 AM -> commute non-live, shop live
+            xmas_am = datetime(2026, 12, 25, 9, 0, tzinfo=tz)
+            self.assertFalse(svc.should_use_live_traffic(commute_dest, xmas_am))
+            self.assertTrue(svc.should_use_live_traffic(shop_dest, xmas_am))
+
+            # Weekend (Sat Dec 26, 2026) 8:00 AM -> both non-live; 9:00 AM -> shop live
+            sat_early = datetime(2026, 12, 26, 8, 0, tzinfo=tz)
+            sat_open = datetime(2026, 12, 26, 9, 0, tzinfo=tz)
+            self.assertFalse(svc.should_use_live_traffic(commute_dest, sat_early))
+            self.assertFalse(svc.should_use_live_traffic(shop_dest, sat_early))
+            self.assertFalse(svc.should_use_live_traffic(commute_dest, sat_open))
+            self.assertTrue(svc.should_use_live_traffic(shop_dest, sat_open))
+
+            # Active window extends through 8:30 PM
+            self.assertTrue(svc.is_in_active_window(datetime(2026, 12, 26, 20, 30, tzinfo=tz)))
+            self.assertFalse(svc.is_in_active_window(datetime(2026, 12, 26, 20, 31, tzinfo=tz)))
+
+            # Manual refresh (force_live=True) pulls TomTom even outside schedule
+            commute_yaml = Path(td) / "commute.yaml"
+            commute_yaml.write_text(
+                "origin:\n  lat: 37.26\n  lon: -121.92\n"
+                "destinations:\n"
+                "  - id: office\n    name: Office\n    lat: 37.33\n    lon: -121.89\n"
+                "    live_traffic_schedule:\n      weekdays: '07:00-07:01'\n",
+                encoding="utf-8",
+            )
+            svc_tt = CommuteService(Settings(cache_dir=td, commute_file=str(commute_yaml), tomtom_api_key="k"))
+
+            class FakeTT:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"routes": [{"summary": {"lengthInMeters": 8000, "travelTimeInSeconds": 720, "trafficDelayInSeconds": 60, "noTrafficTravelTimeInSeconds": 660}}]}
+
+            called_urls = []
+
+            async def fake_get(self_client, url, params=None):
+                called_urls.append(url)
+                return FakeTT()
+
+            with patch("httpx.AsyncClient.get", new=fake_get):
+                out = asyncio.run(svc_tt.refresh(force_live=True, source="manual"))
+
+            self.assertTrue(any("api.tomtom.com" in u for u in called_urls))
+            self.assertTrue(out["routes"][0]["live_traffic"])
+
+            # Manual refresh 60s cooldown prevents double-tap TomTom bursts
+            called_urls.clear()
+            with patch("httpx.AsyncClient.get", new=fake_get):
+                out2 = asyncio.run(svc_tt.refresh(force_live=True, source="manual", manual_cooldown_seconds=60))
+            self.assertEqual(called_urls, [])
+            self.assertEqual(out2["routes"][0]["duration_min"], out["routes"][0]["duration_min"])
+
+            # Tab refresh respects 15-min TTL (0 calls when fresh)
+            called_urls.clear()
+            with patch("httpx.AsyncClient.get", new=fake_get):
+                asyncio.run(svc_tt.refresh(force_live=False, source="tab", tab_ttl_seconds=900))
+            self.assertEqual(called_urls, [])
+
+            # Static OSRM baseline is cached across refreshes (0 OSRM calls on 2nd non-live refresh)
+            svc_osrm = CommuteService(Settings(cache_dir=td, commute_file=str(commute_yaml), tomtom_api_key=""))
+            svc_osrm._osrm_cache = {}
+            osrm_calls = []
+
+            class FakeOSRM:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"routes": [{"duration": 600, "distance": 5000}]}
+
+            async def fake_osrm_get(self_client, url, params=None):
+                osrm_calls.append(url)
+                return FakeOSRM()
+
+            with patch("httpx.AsyncClient.get", new=fake_osrm_get):
+                r1 = asyncio.run(svc_osrm.refresh(force_live=False, source="auto"))
+                r2 = asyncio.run(svc_osrm.refresh(force_live=False, source="auto"))
+            self.assertEqual(len(osrm_calls), 1)
+            self.assertEqual(r1["routes"][0]["duration_min"], 10)
+            self.assertEqual(r2["routes"][0]["duration_min"], 10)
 
     def test_cardinal_directions_and_weather_secondary_fallback(self) -> None:
         self.assertEqual(_deg_to_cardinal(0), "N")
@@ -442,14 +563,28 @@ class TestWyzePlugRegression(unittest.TestCase):
 class TestStaticAssetsAndLogHygiene(unittest.TestCase):
     def test_static_files_balanced_and_expected_markers(self) -> None:
         static_dir = HUB_DIR / "app" / "static"
-        for rel in ("index.html", "manifest.json", "css/styles.css", "js/app.js"):
+        css_files = ("css/base.css", "css/family.css", "css/around.css", "css/ops.css")
+        js_files = (
+            "js/core.js",
+            "js/weather-chart.js",
+            "js/around.js",
+            "js/family.js",
+            "js/ops.js",
+            "js/app.js",
+        )
+        for rel in ("index.html", "manifest.json", *css_files, *js_files):
             self.assertTrue((static_dir / rel).exists(), f"Missing static asset: {rel}")
 
-        css = (static_dir / "css/styles.css").read_text(encoding="utf-8")
-        self.assertEqual(css.count("{"), css.count("}"), "Unbalanced braces in styles.css")
+        css_parts = []
+        for rel in css_files:
+            part = (static_dir / rel).read_text(encoding="utf-8")
+            self.assertEqual(part.count("{"), part.count("}"), f"Unbalanced braces in {rel}")
+            self.assertNotIn("@keyframes", part, f"Unexpected CSS animation in {rel}")
+            css_parts.append(part)
+        css = "\n".join(css_parts)
         self.assertIn("grid-template-rows: minmax(0, 1.32fr) minmax(0, 1fr);", css)
 
-        js = (static_dir / "js/app.js").read_text(encoding="utf-8")
+        js = "\n".join((static_dir / rel).read_text(encoding="utf-8") for rel in js_files)
         self.assertIn("getMoonPhaseInfo", js)
         self.assertIn("renderMoonSvg", js)
         self.assertIn("buildWeatherBarInterior", js)

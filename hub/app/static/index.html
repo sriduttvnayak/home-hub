@@ -8,7 +8,10 @@
   <meta name="apple-mobile-web-app-title" content="Home Hub" />
   <meta name="theme-color" content="#0b0f17" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/static/css/styles.css" />
+  <link rel="stylesheet" href="/static/css/base.css" />
+  <link rel="stylesheet" href="/static/css/family.css" />
+  <link rel="stylesheet" href="/static/css/around.css" />
+  <link rel="stylesheet" href="/static/css/ops.css" />
   <title>Home Hub</title>
 </head>
 <body>
@@ -178,10 +181,13 @@
               <span class="card-title">Clouds &amp; Wind Map</span>
               <span id="around-home-wind" class="badge badge-info">Home Wind --</span>
             </div>
-            <div class="seg-mini">
-              <button class="seg-btn active" data-windy="wind">Wind</button>
-              <button class="seg-btn" data-windy="clouds">Clouds</button>
-              <button class="seg-btn" data-windy="rain">Rain</button>
+            <div class="map-head-right">
+              <button id="btn-windy-play" class="windy-play-btn" title="Animate wind map on demand" aria-pressed="false">▶ Play</button>
+              <div class="seg-mini">
+                <button class="seg-btn active" data-windy="wind">Wind</button>
+                <button class="seg-btn" data-windy="clouds">Clouds</button>
+                <button class="seg-btn" data-windy="rain">Rain</button>
+              </div>
             </div>
           </div>
           <div class="windy-wrap">
@@ -255,7 +261,7 @@
             </div>
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-swatch swatch-temp"></span>Temp</span>
-              <span class="legend-item"><span class="legend-swatch swatch-uv"></span>UV Index</span>
+              <span class="legend-item"><span class="legend-swatch swatch-uv"></span>UV</span>
               <span class="legend-item"><span class="legend-swatch swatch-wind"></span>Wind</span>
             </div>
           </div>
@@ -437,6 +443,6 @@
     <div id="night-clock" class="night-clock"></div>
   </div>
 
-  <script src="/static/js/app.js"></script>
+  <script type="module" src="/static/js/app.js"></script>
 </body>
 </html>

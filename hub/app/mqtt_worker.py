@@ -112,6 +112,9 @@ class MQTTWorker:
         except Exception as exc:
             logger.warning("Invalid JSON on %s: %s", msg.topic, exc)
             return
+        if not isinstance(payload, dict):
+            logger.warning("Ignoring non-object JSON payload on %s (%s)", msg.topic, type(payload).__name__)
+            return
 
         if msg.topic == TOPIC_TELEMETRY:
             self.db.insert_telemetry(payload)

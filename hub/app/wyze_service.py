@@ -2,12 +2,72 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from .config import Settings
 
 logger = logging.getLogger("hub.wyze")
+
+WYZE_KEY_LIFETIME_DAYS = 365
+WYZE_KEY_WARN_DAYS = 30
+_AUTH_ERROR_MARKERS = (
+    "401",
+    "403",
+    "invalid apikey",
+    "invalid api key",
+    "apikey expired",
+    "api key expired",
+    "key expired",
+    "expired",
+    "unauthorized",
+    "forbidden",
+    "authentication",
+    "access denied",
+    "invalid credentials",
+    "invalid username or password",
+)
+
+
+def is_auth_or_expiry_error(exc: Exception) -> bool:
+    """True when an exception indicates an expired/revoked/invalid Wyze API key or login failure."""
+    msg = str(exc or "").lower()
+    if not msg:
+        return False
+    # Transient session/access token errors should still retry once, not hard-fail the API key
+    if "accesstoken" in msg or "access token" in msg or "access_token" in msg:
+        return False
+    return any(marker in msg for marker in _AUTH_ERROR_MARKERS)
+
+
+def compute_key_expiry(
+    created_date_str: str,
+    today: Optional[date] = None,
+    lifetime_days: int = WYZE_KEY_LIFETIME_DAYS,
+    warn_days: int = WYZE_KEY_WARN_DAYS,
+) -> Dict[str, Any]:
+    """Compute Wyze API key expiration (default 365 days from generation)."""
+    raw = (created_date_str or "").strip()
+    if not raw:
+        return {"key_expires_on": None, "key_days_remaining": None, "key_status": "unknown"}
+    try:
+        created = date.fromisoformat(raw)
+    except ValueError:
+        return {"key_expires_on": None, "key_days_remaining": None, "key_status": "unknown"}
+    ref = today or datetime.now(timezone.utc).date()
+    expires = created + timedelta(days=lifetime_days)
+    days_left = (expires - ref).days
+    if days_left <= 0:
+        status = "expired"
+    elif days_left <= warn_days:
+        status = "expiring_soon"
+    else:
+        status = "ok"
+    return {
+        "key_expires_on": expires.isoformat(),
+        "key_days_remaining": days_left,
+        "key_status": status,
+    }
 
 
 class WyzePlugService:
@@ -28,6 +88,7 @@ class WyzePlugService:
             "battery_pct": None,
             "last_action": None,
             "last_action_utc": None,
+            "auth_expired": False,
             "error": None,
         }
 
@@ -42,6 +103,7 @@ class WyzePlugService:
     def get_cached(self) -> Dict[str, Any]:
         out = dict(self._state)
         out["configured"] = self.is_configured()
+        out.update(compute_key_expiry(self.settings.wyze_key_created_date))
         return out
 
     def _login_and_find_plug_sync(self) -> None:
@@ -103,8 +165,11 @@ class WyzePlugService:
                     "is_online": True,
                 }
             except Exception as exc:
+                if is_auth_or_expiry_error(exc):
+                    self._client = None
+                    raise exc
                 if attempt == 0:
-                    # Token may have expired — reset client and retry once
+                    # Transient session token may have expired — reset client and retry once
                     self._client = None
                     continue
                 raise exc
@@ -121,6 +186,9 @@ class WyzePlugService:
                     "is_online": bool(getattr(info, "is_online", True)),
                 }
             except Exception as exc:
+                if is_auth_or_expiry_error(exc):
+                    self._client = None
+                    raise exc
                 if attempt == 0:
                     self._client = None
                     continue
@@ -150,6 +218,7 @@ class WyzePlugService:
                         "is_online": res["is_online"],
                         "last_action": f"{'ON' if turn_on else 'OFF'} ({source})",
                         "last_action_utc": now_iso,
+                        "auth_expired": False,
                         "error": None,
                     }
                 )
@@ -157,8 +226,14 @@ class WyzePlugService:
                     self._state["battery_pct"] = max(0, min(100, int(battery_pct)))
                 logger.info("Wyze plug '%s' turned %s (%s)", res["plug_name"], "ON" if turn_on else "OFF", source)
             except Exception as exc:
-                logger.warning("Wyze plug control failed: %s", exc)
-                self._state["error"] = str(exc)
+                if is_auth_or_expiry_error(exc):
+                    self._state["auth_expired"] = True
+                    msg = f"Wyze API key expired or rejected ({exc}) — regenerate key at developer-api-console.wyze.com"
+                    logger.warning("%s", msg)
+                    self._state["error"] = msg
+                else:
+                    logger.warning("Wyze plug control failed: %s", exc)
+                    self._state["error"] = str(exc)
             return self.get_cached()
 
     async def refresh(self) -> Dict[str, Any]:
@@ -173,10 +248,17 @@ class WyzePlugService:
                         "plug_name": res["plug_name"],
                         "is_on": res["is_on"],
                         "is_online": res["is_online"],
+                        "auth_expired": False,
                         "error": None,
                     }
                 )
             except Exception as exc:
-                logger.warning("Wyze plug status refresh failed: %s", exc)
-                self._state["error"] = str(exc)
+                if is_auth_or_expiry_error(exc):
+                    self._state["auth_expired"] = True
+                    msg = f"Wyze API key expired or rejected ({exc}) — regenerate key at developer-api-console.wyze.com"
+                    logger.warning("%s", msg)
+                    self._state["error"] = msg
+                else:
+                    logger.warning("Wyze plug status refresh failed: %s", exc)
+                    self._state["error"] = str(exc)
             return self.get_cached()

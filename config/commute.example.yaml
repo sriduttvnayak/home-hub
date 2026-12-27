@@ -1,6 +1,11 @@
 # Copy to config/commute.yaml (gitignored) and set your home coordinates + destinations.
-# Auto-updates once every 30 minutes between 7:00 AM and 8:00 PM local time (plus manual refresh).
+# Auto-updates once every 30 minutes between 7:00 AM and 8:30 PM local time (plus manual refresh).
 # Optional tile styling per destination: color, bg, border, logo_url (place PNGs in config/logos/), or logo_svg.
+# Optional live_traffic_schedule per destination (falls back to free non-live OSRM outside these windows):
+#   live_traffic_schedule:
+#     weekdays: "07:00-10:00"           # Mon–Fri, excluding US federal holidays
+#     weekends_holidays: "08:30-20:30"  # Sat, Sun, and US federal holidays
+#     exclude_days: ["fri"]             # Optional day-of-week exclusions (mon..sun)
 
 origin:
   name: "Home"

@@ -88,6 +88,7 @@ class Settings(BaseSettings):
     wyze_password: str = ""
     wyze_key_id: str = ""
     wyze_api_key: str = ""
+    wyze_key_created_date: str = ""  # Optional YYYY-MM-DD; Wyze API keys expire 365 days from generation
     wyze_plug_name: str = ""  # Optional nickname filter; defaults to first plug on account
 
     # Kiosk night mode & hygiene (ADR-004 / PRD-01)

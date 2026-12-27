@@ -1,0 +1,13 @@
+# Exclude noise, runtime state, private configs, and binary assets from AI context
+.env
+data/
+config/calendars.yaml
+config/commute.yaml
+config/stocks.yaml
+config/logos/
+docs/screenshots/
+**/__pycache__/
+*.pyc
+.venv/
+.git/
+.DS_Store
