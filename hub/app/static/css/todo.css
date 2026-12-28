@@ -78,12 +78,6 @@
   color: var(--owner);
 }
 
-.todo-theme {
-  margin: 0 auto 0 8px;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.78);
-}
-
 .todo-count {
   font-size: 12px;
   font-weight: 700;

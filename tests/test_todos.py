@@ -116,7 +116,7 @@ const { renderTodos, applyThemes } = await import("./todo.js");
 const { THEMES, themeForHour } = await import("./themes.js");
 const data = (title) => ({ owners: ["A", "B", "C", "D"].map((n) => ({ name: n, color: "#fff", items: [{ id: 7, title, done: false }] })) });
 const calls = []; let ok = true;
-globalThis.fetch = async (url, o) => { if (!o) return { ok: true, json: async () => Object.fromEntries(THEMES.map((t) => [t.id, "Private name"])) }; calls.push([o.method, url, o.body]); if (!ok) throw new Error(); return { ok: true, json: async () => ({ todos: data("new") }) }; };
+globalThis.fetch = async (url, o) => { calls.push([o.method, url, o.body]); if (!ok) throw new Error(); return { ok: true, json: async () => ({ todos: data("new") }) }; };
 const root = new El("div"), out = {};
 renderTodos(root, data("<b>x</b>"));
 out.squares = root.children.length;
@@ -137,10 +137,6 @@ out.share = THEMES.every((t) => Math.abs(seq.filter((x) => x === t.id).length - 
 out.orders = new Set(Array.from({ length: 100 }, (_, r) => seq.slice(r * 7, r * 7 + 7).join())).size > 50;
 const D = Date; let now = 1798000000000; globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(now); } };
 const themed = data("x"); themed.owners[2].princess = true; renderTodos(root, themed);
-const label = () => root.children[2].querySelector(".todo-theme").textContent;
-out.builtIn = THEMES.some((t) => t.title === label());
-await new Promise((r) => setTimeout(r, 0));
-out.private = label();
 const typed = root.children[2].querySelector(".todo-input"), before = root.children[2].dataset.theme; typed.value = "keep me";
 now += H; applyThemes(root);
 out.themed = [root.children.map((c) => Boolean(c.dataset.theme)), before !== root.children[2].dataset.theme,
@@ -166,8 +162,6 @@ class TestTodoFrontend(unittest.TestCase):
             "failed": ["half typed", True],          # not saved: text kept, message shown
             "saved": ["", 1, "new"],                 # double tap adds once
             "toggle": ["PATCH", "/api/todos/7", '{"done":true}'],
-            "builtIn": True,                         # public title until a private one loads
-            "private": "Private name",
             "repeats": 0,                            # never the same theme two hours running
             "share": True,                           # every theme gets equal time
             "orders": True,                          # shuffled, not a fixed cycle
