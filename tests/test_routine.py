@@ -94,7 +94,55 @@ console.log(JSON.stringify(out));
 """
 
 
+_STAGE_HARNESS = """
+const { createStage } = await import("./js/routine3d.js");
+const { MODELS, THREE } = await import("./js/routine-models.js");
+const ids = JSON.parse(process.argv[2]), out = {};
+let queue = [], renders = 0, now = 0;
+globalThis.requestAnimationFrame = (f) => queue.push(f);
+globalThis.cancelAnimationFrame = () => { queue = []; };
+const run = (ms) => { let frames = 0; for (const end = now + ms; now < end && queue.length; now += 33) { const q = queue; queue = []; q.forEach((f) => f(now)); frames++; } return frames; };
+const stage = createStage(() => ({ domElement: {}, setSize() {}, render() { renders++; } }));
+const pen = { clearRect() {}, drawImage() {} };
+out.missing = ids.filter((id) => !stage.has(id));
+ids.forEach((id) => stage.add(id, { clientWidth: 280, clientHeight: 170, width: 0, height: 0, getContext: () => pen }));
+stage.resize();
+out.stillPictures = renders;
+out.idle = queue.length;
+stage.playAll();
+out.showEnds = [run(60000) < 200, queue.length];
+stage.play(ids[0], { celebrate: true }); run(500); stage.stop();
+out.stopped = queue.length;
+// Every model must move during its show, stay on its card, and end exactly where it started
+const pose = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); const all = []; m.group.traverseVisible((o) => all.push(...o.matrixWorld.elements.map((v) => Math.round(v * 1e4) / 1e4 + 0))); return JSON.stringify(all); };
+out.bad = Object.entries(MODELS).filter(([, make]) => {
+  const m = make(), rest = pose(m, 0), size = new THREE.Box3().setFromObject(m.group).getSize(new THREE.Vector3());
+  return pose(m, 0.4) === rest || pose(m, 0) !== rest || rest.includes("null") || !(size.y > 1 && size.y < 3 && size.x < 4);
+}).map(([name]) => name);
+console.log(JSON.stringify(out));
+"""
+
+
 class TestRoutineFrontend(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_every_step_has_a_3d_show_that_ends(self) -> None:
+        static = HUB_DIR / "app/static"
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copytree(static / "vendor", Path(td) / "vendor")
+            (Path(td) / "js").mkdir()
+            for name in ("routine3d.js", "routine-models.js"):
+                shutil.copy(static / "js" / name, Path(td) / "js")
+            (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+            (Path(td) / "harness.js").write_text(_STAGE_HARNESS, encoding="utf-8")
+            res = subprocess.run(["node", "harness.js", json.dumps(sorted(STEP_IDS))], cwd=td, capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout), {
+            "missing": [], "stillPictures": len(STEP_IDS),
+            "idle": 0,              # a still chart asks for no frames
+            "showEnds": [True, 0],
+            "stopped": 0, "bad": [],
+        })
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_taps_star_steps_and_failures_are_put_back(self) -> None:
         with tempfile.TemporaryDirectory() as td:

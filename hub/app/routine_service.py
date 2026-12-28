@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 from .config import Settings
 from .db import HubDatabase
 
-# (step id, label, emoji); each device draws the emoji in its own style, so Apple devices show Apple's
+# (step id, label, emoji); the part of the id after "m-"/"b-" picks the 3D model in static/js/routine-models.js,
+# and the emoji shows until that loads or where 3D is not available
 ROUTINES = (
     ("morning", "☀️ Morning", (
         ("m-potty", "Use the potty", "🚽"),

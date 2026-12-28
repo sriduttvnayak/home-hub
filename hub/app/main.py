@@ -273,7 +273,10 @@ async def _no_cache_static(request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     path = request.url.path
-    if path == "/" or path.startswith("/static/"):
+    if path.startswith("/static/vendor/") and response.status_code in (200, 304):
+        # Third-party files live in versioned folders, so an iPad only ever downloads each one once
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif path == "/" or path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
     return response

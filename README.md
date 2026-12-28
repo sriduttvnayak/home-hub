@@ -48,13 +48,13 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
    cp config/stocks.example.yaml config/stocks.yaml && chmod 600 config/stocks.yaml
    docker compose up -d hub
    ```
-4. **Run tests (124 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
+4. **Run tests (125 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
    ```bash
-   # Fast randomized check (defaults to 30/124 tests)
+   # Fast randomized check (defaults to 30/125 tests)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py
 
-   # Full shuffled suite (CI runs all 124 on every push/PR)
+   # Full shuffled suite (CI runs all 125 on every push/PR)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py --all -v
    ```
@@ -88,5 +88,5 @@ The **Today** view has a to-do square for each name in `TODO_OWNERS` (`.env`). T
   | `lamp` | Desert Princess |
   | `mountain` | Mountain Princess |
 
-- **Personal page:** the same person gets their own tab under the main tabs, shown only on the **Family** tab, with a picture chart of morning and bedtime steps. Tapping a step gives it a star; the chart starts fresh at midnight. Change the steps in `hub/app/routine_service.py`.
+- **Personal page:** the same person gets their own tab under the main tabs, shown only on the **Family** tab, with a chart of morning and bedtime steps in animated 3D pictures. Tapping a step plays its animation and gives it a star; the chart starts fresh at midnight. Change the steps in `hub/app/routine_service.py`.
 - The hub has no login, so anyone on your Wi-Fi can see and change to-dos.

@@ -49,6 +49,12 @@ class TestSystemAndE2E(unittest.TestCase):
             elif path.endswith(".js"):
                 self.assertIn("javascript", r.headers.get("content-type", ""))
 
+        vendor = next((HUB_DIR / "app/static/vendor").glob("three-*/three.module.min.js"))
+        r = client.get(f"/static/vendor/{vendor.parent.name}/{vendor.name}")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("immutable", r.headers["cache-control"])  # versioned folder: downloaded once, not every visit
+        self.assertIn("no-store", client.get("/static/vendor/missing.js").headers["cache-control"])
+
     def test_e2e_first_load_payloads(self) -> None:
         client = TestClient(hub_main.app)
         with client.websocket_connect("/ws") as ws:
