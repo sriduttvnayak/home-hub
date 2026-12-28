@@ -147,6 +147,20 @@ async def _dyson_loop() -> None:
         await asyncio.sleep(settings.dyson_refresh_seconds)
 
 
+async def _plug_loop() -> None:
+    """Recheck the plug's real state, since it can also be switched outside the hub (app, button, schedule)."""
+    while True:
+        try:
+            plug = wyze_service.get_cached()
+            # Skip after an auth failure: repeating rejected logins could lock the Wyze account
+            if plug["configured"] and not plug["auth_expired"] and _should_poll_cloud(plug["is_on"] is not None):
+                data = await wyze_service.refresh()
+                await ws_manager.broadcast({"type": "plug_update", "data": data})
+        except Exception as exc:
+            logger.warning("Plug loop error: %s", exc)
+        await asyncio.sleep(settings.wyze_refresh_seconds)
+
+
 async def _stocks_loop() -> None:
     while True:
         try:
@@ -206,6 +220,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_weather_loop()),
         asyncio.create_task(_winix_loop()),
         asyncio.create_task(_dyson_loop()),
+        asyncio.create_task(_plug_loop()),
         asyncio.create_task(_stocks_loop()),
         asyncio.create_task(_commute_loop()),
         asyncio.create_task(_maintenance_loop()),

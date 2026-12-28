@@ -186,8 +186,10 @@ function renderCalendar(data) {
   state.calendar = data;
 
   $("calendar-demo-badge").classList.toggle("hidden", !data.demo_mode);
+  const feedErrors = (data.errors || []).length;
+  const feedNote = feedErrors ? ` · ${feedErrors} feed${feedErrors > 1 ? "s" : ""} failing` : "";
   $("calendar-sync-label").textContent = data.synced_at_utc
-    ? `Synced ${fmtTimeShort(data.synced_at_utc)}`
+    ? `Synced ${fmtTimeShort(data.synced_at_utc)}${feedNote}`
     : "";
 
   // Person filter pills

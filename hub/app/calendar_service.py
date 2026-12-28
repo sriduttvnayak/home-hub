@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -13,6 +14,7 @@ import recurring_ical_events
 from icalendar import Calendar
 
 from .config import CalendarSource, Settings
+from .safe_errors import redact_urls, safe_error
 
 logger = logging.getLogger("hub.calendar")
 
@@ -115,13 +117,17 @@ def _fetch_caldav_events(
     principal = client.principal()
     calendars = principal.calendars()
     events: List[Dict[str, Any]] = []
+    searched = 0
+    last_error: Optional[Exception] = None
 
     for c in calendars:
         if source.calendar_name and (c.name or "").lower() != source.calendar_name.lower():
             continue
         try:
             results = c.date_search(start=window_start, end=window_end, expand=True)
-        except Exception:
+            searched += 1
+        except Exception as exc:
+            last_error = exc
             continue
         for ev in results:
             try:
@@ -129,7 +135,16 @@ def _fetch_caldav_events(
                 events.extend(_parse_ics_bytes(raw, source, window_start, window_end, tz))
             except Exception:
                 continue
+    # Some accounts hold unsearchable lists (e.g. Reminders); only fail if nothing could be read
+    if last_error is not None and searched == 0:
+        raise last_error
     return events
+
+
+def _source_key(src: CalendarSource) -> str:
+    """Identify a feed by its address, so editing it never revives the old feed's events."""
+    raw = "|".join((src.type, src.url, src.username or "", src.calendar_name or ""))
+    return f"{src.id}-{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]}"
 
 
 def _deduplicate_events(raw_events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -221,19 +236,31 @@ class CalendarService:
         self.tz = ZoneInfo(settings.timezone)
         self.cache_file = Path(settings.cache_dir) / "calendar_cache.json"
         self.cache_file.parent.mkdir(parents=True, exist_ok=True)
+        # Last good events per feed, so one failing feed doesn't blank that person's calendar
+        self._source_events: Dict[str, List[Dict[str, Any]]] = {}
         self._latest: Optional[Dict[str, Any]] = self._load_cache()
 
     def _load_cache(self) -> Optional[Dict[str, Any]]:
         if self.cache_file.exists():
             try:
-                return json.loads(self.cache_file.read_text(encoding="utf-8"))
+                raw = json.loads(self.cache_file.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    return None
+                source_events = raw.pop("source_events", None)
+                if isinstance(source_events, dict):
+                    self._source_events = source_events
+                # Caches written by older versions may contain private feed URLs
+                raw["errors"] = [redact_urls(str(e)) for e in raw.get("errors") or []]
+                return raw
             except Exception:
                 return None
         return None
 
     def _save_cache(self, payload: Dict[str, Any]) -> None:
         try:
-            self.cache_file.write_text(json.dumps(payload), encoding="utf-8")
+            self.cache_file.write_text(
+                json.dumps({**payload, "source_events": self._source_events}), encoding="utf-8"
+            )
         except Exception as exc:
             logger.warning("Could not write calendar cache: %s", exc)
 
@@ -256,9 +283,13 @@ class CalendarService:
         raw_events: List[Dict[str, Any]] = []
         errors: List[str] = []
         people_map: Dict[str, str] = {}
+        source_events: Dict[str, List[Dict[str, Any]]] = {}
+        used_cached_feed = False
+        first_day = window_start.date().isoformat()
 
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
             for src in sources:
+                key = _source_key(src)
                 people_map.setdefault(src.owner, src.color)
                 try:
                     if src.type.lower() == "caldav":
@@ -267,7 +298,6 @@ class CalendarService:
                         evs = await asyncio.to_thread(
                             _fetch_caldav_events, src, window_start, window_end, self.tz
                         )
-                        raw_events.extend(evs)
                     else:
                         url = src.url.strip()
                         if url.startswith("webcal://"):
@@ -275,24 +305,34 @@ class CalendarService:
                         resp = await client.get(url)
                         resp.raise_for_status()
                         evs = _parse_ics_bytes(resp.content, src, window_start, window_end, self.tz)
-                        raw_events.extend(evs)
+                    source_events[key] = evs
+                    raw_events.extend(evs)
                 except Exception as exc:
-                    msg = f"{src.name}: {exc}"
+                    msg = f"{src.name}: {safe_error(exc)}"
                     logger.warning("Calendar fetch failed for %s", msg)
                     errors.append(msg)
+                    if key in self._source_events:
+                        used_cached_feed = True
+                        source_events[key] = [
+                            {**ev, "owner": src.owner, "color": src.color, "source_name": src.name}
+                            for ev in self._source_events[key]
+                            if ev["date"] >= first_day
+                        ]
+                        raw_events.extend(source_events[key])
 
         # If all feeds failed and we have a non-demo cache, keep cached events with warning
-        if not raw_events and errors and self._latest and not self._latest.get("demo_mode"):
+        if len(errors) == len(sources) and self._latest and not self._latest.get("demo_mode"):
             cached = dict(self._latest)
             cached["errors"] = errors
             cached["stale_cache"] = True
             self._latest = cached
             return cached
 
+        self._source_events = source_events
         deduped = _deduplicate_events(raw_events)
         payload = {
             "demo_mode": False,
-            "stale_cache": False,
+            "stale_cache": used_cached_feed,
             "synced_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "people": [{"name": k, "color": v} for k, v in people_map.items()],
             "events": deduped,

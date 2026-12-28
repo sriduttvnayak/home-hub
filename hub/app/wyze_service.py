@@ -29,8 +29,14 @@ _AUTH_ERROR_MARKERS = (
 )
 
 
+class PlugNotFoundError(RuntimeError):
+    """WYZE_PLUG_NAME is set but matches no plug on the account."""
+
+
 def is_auth_or_expiry_error(exc: Exception) -> bool:
     """True when an exception indicates an expired/revoked/invalid Wyze API key or login failure."""
+    if isinstance(exc, PlugNotFoundError):  # message contains plug names, which could look like markers
+        return False
     msg = str(exc or "").lower()
     if not msg:
         return False
@@ -38,6 +44,13 @@ def is_auth_or_expiry_error(exc: Exception) -> bool:
     if "accesstoken" in msg or "access token" in msg or "access_token" in msg:
         return False
     return any(marker in msg for marker in _AUTH_ERROR_MARKERS)
+
+
+def _read_is_on(plug: Any) -> Optional[bool]:
+    """Real switch state, or None if the SDK didn't parse one (its own `is_on` reports that as False)."""
+    prop = getattr(plug, "switch_state", None)
+    value = getattr(prop, "value", None)
+    return None if value is None else bool(value)
 
 
 def compute_key_expiry(
@@ -88,6 +101,7 @@ class WyzePlugService:
             "battery_pct": None,
             "last_action": None,
             "last_action_utc": None,
+            "state_checked_utc": None,
             "auth_expired": False,
             "error": None,
         }
@@ -130,7 +144,14 @@ class WyzePlugService:
                 if (getattr(p, "nickname", "") or "").strip().lower() == target_name:
                     chosen = p
                     break
-        if chosen is None:
+            if chosen is None:
+                # Never fall back to another plug: it could power something unrelated on or off
+                available = ", ".join(f"'{getattr(p, 'nickname', None) or p.mac}'" for p in plugs)
+                raise PlugNotFoundError(
+                    f"No plug named '{self.settings.wyze_plug_name.strip()}' — "
+                    f"set WYZE_PLUG_NAME to one of: {available}"
+                )
+        else:
             chosen = plugs[0]
 
         self._client = client
@@ -138,7 +159,7 @@ class WyzePlugService:
         self._plug_model = chosen.product.model
         self._plug_name = getattr(chosen, "nickname", None) or chosen.mac
         self._state["plug_name"] = self._plug_name
-        self._state["is_on"] = bool(getattr(chosen, "is_on", False))
+        self._state["is_on"] = _read_is_on(chosen)
         self._state["is_online"] = bool(getattr(chosen, "is_online", True))
 
     def _ensure_client_sync(self) -> None:
@@ -164,6 +185,8 @@ class WyzePlugService:
                     "is_on": turn_on,
                     "is_online": True,
                 }
+            except PlugNotFoundError:
+                raise  # retrying cannot fix a misconfigured name
             except Exception as exc:
                 if is_auth_or_expiry_error(exc):
                     self._client = None
@@ -179,12 +202,20 @@ class WyzePlugService:
         for attempt in range(2):
             try:
                 self._ensure_client_sync()
-                info = self._client.plugs.info(device_mac=self._plug_mac)
+                # wyze-sdk 2.3.x only parses the switch state from list(); 2.2.x only from info()
+                info = next((p for p in self._client.plugs.list() if p.mac == self._plug_mac), None)
+                if info is None:
+                    raise RuntimeError("Wyze plug is no longer on this account")
+                is_on = _read_is_on(info)
+                if is_on is None:
+                    is_on = _read_is_on(self._client.plugs.info(device_mac=self._plug_mac))
                 return {
                     "plug_name": getattr(info, "nickname", None) or self._plug_name,
-                    "is_on": bool(getattr(info, "is_on", False)),
+                    "is_on": is_on,
                     "is_online": bool(getattr(info, "is_online", True)),
                 }
+            except PlugNotFoundError:
+                raise  # retrying cannot fix a misconfigured name
             except Exception as exc:
                 if is_auth_or_expiry_error(exc):
                     self._client = None
@@ -218,6 +249,7 @@ class WyzePlugService:
                         "is_online": res["is_online"],
                         "last_action": f"{'ON' if turn_on else 'OFF'} ({source})",
                         "last_action_utc": now_iso,
+                        "state_checked_utc": now_iso,
                         "auth_expired": False,
                         "error": None,
                     }
@@ -248,6 +280,7 @@ class WyzePlugService:
                         "plug_name": res["plug_name"],
                         "is_on": res["is_on"],
                         "is_online": res["is_online"],
+                        "state_checked_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "auth_expired": False,
                         "error": None,
                     }

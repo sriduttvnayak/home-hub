@@ -73,10 +73,10 @@ def build_integrations_health(
 
     # 2. Google / iCloud Calendars (.ics / CalDAV)
     c_sync = calendar_data.get("synced_at_utc")
-    c_err = calendar_data.get("error")
+    c_err = "; ".join(str(e) for e in (calendar_data.get("errors") or []))
     c_demo = bool(calendar_data.get("demo_mode"))
     if c_err:
-        _add("calendar", "error" if _is_auth_text(str(c_err)) else "warn", True, c_sync, str(c_err))
+        _add("calendar", "error" if _is_auth_text(c_err) else "warn", True, c_sync, c_err)
     elif c_demo:
         _add("calendar", "unconfigured", False, c_sync, "Demo mode (configure config/calendars.yaml)")
     elif not c_sync:
@@ -132,7 +132,7 @@ def build_integrations_health(
 
     # 7. Wyze Smart Plug (API key expires 365 days from generation)
     wz_cfg = bool(wyze_data.get("configured"))
-    wz_sync = wyze_data.get("last_action_utc")
+    wz_sync = wyze_data.get("state_checked_utc") or wyze_data.get("last_action_utc")
     wz_err = wyze_data.get("error")
     wz_key_status = wyze_data.get("key_status")
     wz_exp = wyze_data.get("key_expires_on")

@@ -116,15 +116,20 @@ class MQTTWorker:
             logger.warning("Ignoring non-object JSON payload on %s (%s)", msg.topic, type(payload).__name__)
             return
 
-        if msg.topic == TOPIC_TELEMETRY:
-            self.db.insert_telemetry(payload)
-        elif msg.topic == TOPIC_HEALTH:
-            self.db.insert_health(payload)
-        else:
+        # An exception escaping this callback kills paho's network thread, so drop bad messages here
+        try:
+            if msg.topic == TOPIC_TELEMETRY:
+                self.db.insert_telemetry(payload)
+            elif msg.topic == TOPIC_HEALTH:
+                self.db.insert_health(payload)
+            else:
+                return
+            state = self.db.get_latest_pond_state(self.settings.pond_stale_minutes)
+        except Exception as exc:
+            logger.warning("Dropping unusable message on %s: %s: %s", msg.topic, type(exc).__name__, exc)
             return
 
         if self._loop and self._loop.is_running():
-            state = self.db.get_latest_pond_state(self.settings.pond_stale_minutes)
             asyncio.run_coroutine_threadsafe(
                 self.on_update({"type": "pond_update", "data": state}),
                 self._loop,

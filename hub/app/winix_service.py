@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .config import Settings
+from .safe_errors import safe_error
 
 logger = logging.getLogger("hub.winix")
 
@@ -182,7 +183,7 @@ def _discover_winix_devices_sync(
                     id_token=refreshed["IdToken"],
                 )
         except Exception as exc:
-            logger.info("Winix token refresh failed, re-authenticating: %s", exc)
+            logger.info("Winix token refresh failed, re-authenticating: %s", safe_error(exc))
             auth_resp = None
 
     if auth_resp is None:
@@ -299,14 +300,14 @@ class WinixService:
                 self.token_file,
             )
         except Exception as exc:
-            logger.warning("Winix account sync failed: %s", exc)
+            logger.warning("Winix account sync failed: %s", safe_error(exc))
             fallback = dict(self._latest) if self._latest else {
                 "configured": True,
                 "synced_at_utc": None,
                 "devices": [],
             }
             fallback["configured"] = True
-            fallback["error"] = f"Winix login/device list failed: {exc}"
+            fallback["error"] = f"Winix login/device list failed: {safe_error(exc)}"
             self._latest = fallback
             return fallback
 
@@ -335,8 +336,8 @@ class WinixService:
                         critical_pct=self.settings.winix_critical_pct,
                     )
                 except Exception as exc:
-                    errors.append(f"{stub['alias']}: {exc}")
-                    logger.warning("Winix status fetch failed for %s: %s", stub["alias"], exc)
+                    errors.append(f"{stub['alias']}: {safe_error(exc)}")
+                    logger.warning("Winix status fetch failed for %s: %s", stub["alias"], safe_error(exc))
 
                 devices_out.append({**stub, **parsed})
 

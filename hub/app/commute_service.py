@@ -12,6 +12,7 @@ import httpx
 import yaml
 
 from .config import Settings
+from .safe_errors import safe_error
 
 logger = logging.getLogger("hub.commute")
 
@@ -417,7 +418,7 @@ class CommuteService:
                     }
                     return _attach_style(res, dest)
             except Exception as exc:
-                logger.warning("Commute fetch failed for %s: %s", dest.get("name"), exc)
+                logger.warning("Commute fetch failed for %s: %s", dest.get("name"), safe_error(exc))
             return _attach_style(
                 {
                     "id": dest.get("id") or dest["name"],

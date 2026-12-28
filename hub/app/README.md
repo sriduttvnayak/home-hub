@@ -10,6 +10,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 | `config.py` | Pydantic `Settings` loaded from `.env` |
 | `pi_metrics.py` | Zero-dep Pi 5 `/proc` + `/sys` host metrics (temp, load, RAM, disk, fan RPM, Wi-Fi, undervoltage) |
 | `api_health.py` | Secret-free health & key-expiry aggregator exposed at `GET /api/integrations/health` |
+| `safe_errors.py` | Strips URLs from upstream errors; use `safe_error(exc)` for anything logged or returned by the API |
 | `db.py` | SQLite (WAL mode) telemetry & health store + nightly gzipped backup |
 | `mqtt_worker.py` | Eclipse Mosquitto subscriber for `pond/telemetry` and `pond/health` |
 | `sim_publisher.py` | Deterministic `SIM` payloads for testing without hardware |
@@ -24,6 +25,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 ## Gotchas
 
 - **Night Mode / Idle gating (`main.py`):** `_should_poll_cloud()` skips Calendar, Weather, Winix, and Stocks polling during 10 PM–6 AM local time or when `ws_manager.has_clients()` is `False` (once cached data exists).
+- **Plug state (`_plug_loop`):** rechecked every 5 min under the same gating (read-only, never switches the plug); stops after an auth failure until a manual refresh or plug action succeeds.
 - **Commute refresh (`POST /api/commute/refresh`):** `?source=tab` respects TTL and per-route schedules; `?source=manual` passes `force_live=True` with a 60s debounce.
 - **Canonical MQTT topics:**
   - `pond/telemetry` (QoS 1, retained): `ts_utc`, `device_id`, `sim_mode`, `metrics.{ph,tds_ppm,turbidity_ntu,water_temp_c}`, `alert_state`, `sensor_fault_flags`

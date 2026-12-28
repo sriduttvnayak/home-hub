@@ -261,6 +261,7 @@ function renderPlug(data) {
     data.key_status === "expiring_soon" && data.key_days_remaining != null
       ? ` · Key ${data.key_days_remaining}d`
       : "";
+  badge.title = data.state_checked_utc ? `Checked ${fmtTimeShort(data.state_checked_utc)}` : "";
   if (data.auth_expired || data.key_status === "expired") {
     badge.textContent = "iPad Plug: Key Expired";
     badge.className = "badge badge-danger";
@@ -269,6 +270,9 @@ function renderPlug(data) {
     badge.textContent = "iPad Plug: Error";
     badge.className = "badge badge-warn";
     badge.title = data.error;
+  } else if (data.is_online === false) {
+    badge.textContent = "iPad Plug: Unreachable";
+    badge.className = "badge badge-warn";
   } else if (data.is_on === true) {
     badge.textContent = `iPad Plug: ON${batt}${keyWarn}`;
     badge.className = data.key_status === "expiring_soon" ? "badge badge-warn" : "badge badge-ok";

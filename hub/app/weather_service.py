@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from .config import Settings
+from .safe_errors import safe_error
 
 logger = logging.getLogger("hub.weather")
 
@@ -113,7 +114,7 @@ class WeatherService:
                     if aq_resp.status_code == 200:
                         aqi_data = aq_resp.json().get("current")
                 except Exception as aq_exc:
-                    logger.warning("AQI fetch failed: %s", aq_exc)
+                    logger.warning("AQI fetch failed: %s", safe_error(aq_exc))
 
                 # Optional Secondary City (configured via SECONDARY_CITY_* in .env)
                 sec_name = self.settings.secondary_city_name.strip()
@@ -154,9 +155,9 @@ class WeatherService:
                         if sec_aq_resp.status_code == 200:
                             sec_aqi = (sec_aq_resp.json().get("current") or {}).get("us_aqi")
                     except Exception as sec_exc:
-                        logger.warning("Secondary city weather fetch failed: %s", sec_exc)
+                        logger.warning("Secondary city weather fetch failed: %s", safe_error(sec_exc))
         except Exception as exc:
-            logger.warning("Weather fetch failed: %s", exc)
+            logger.warning("Weather fetch failed: %s", safe_error(exc))
             return self.get_cached()
 
         cur = data.get("current") or {}
