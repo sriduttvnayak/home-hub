@@ -5,6 +5,7 @@
   .venv/bin/python scripts/preview.py --hub http://<pi-host>:8080   # also show live weather, stocks and so on (read only)
 
 Pages: /  the dashboard (its "Hub Offline" banner is expected: there is no live connection here)
+       (the sample parent PIN for undoing a routine step is 1234)
        /pictures?ids=m-milk,b-story&at=0,0.4,0.7   routine pictures at chosen moments; leave out ids for all of them
 """
 from __future__ import annotations
@@ -102,6 +103,9 @@ class Preview(SimpleHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         kind, last = self.path.split("/")[2], self.path.split("/")[-1]
         if kind == "routine":
+            refusal = None if body["done"] else self.routine.undo_refusal(last, body.get("pin", ""))
+            if refusal:
+                return self.reply(json.dumps({"result": refusal}).encode(), status=429 if refusal == "wait" else 403)
             self.routine.set_done(last, body["done"])
             return self.reply(b'{"result": "ok"}')
         if kind != "todos":  # never switch or refresh anything real from here
@@ -123,7 +127,7 @@ def main() -> None:
     parser.add_argument("--hub", default="", help="address of a running hub to read live data from")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        settings = Settings(_env_file=None, todo_owners=",".join(OWNERS), todo_princess_owner="Kid")
+        settings = Settings(_env_file=None, todo_owners=",".join(OWNERS), todo_princess_owner="Kid", routine_parent_pin="1234")
         db = HubDatabase(f"{tmp}/preview.db")
         people = [{"name": n, "color": c} for n, c in zip(OWNERS, ("#facc15", "#c084fc", "#f472b6", "#34d399"))]
         Preview.hub, Preview.routine = args.hub.rstrip("/"), RoutineService(settings, db)

@@ -1,10 +1,30 @@
-/* Picture routine chart for a young child: tap a card when it is done, tap again to undo. */
+/* Picture routine chart for a young child: tap a card when it is done.
+   The card then locks for a while (LOCK_S in routine_service.py); after that a tap undoes it.
+   For grown-ups: hold a locked card for 3 seconds to undo a mistaken tap; the hub checks the parent PIN, if one is set. */
 
 const DOUBLE_TAP_MS = 700; // small fingers often tap twice; the second tap must not undo the first
+const HOLD_MS = 3000; // nothing on screen hints at the hold, so a child does not find it by watching
+const ASK_MS = 8000;
+const PIN_MS = 30000; // the keypad closes after this long without a key
 let shown = null;
 let stage = null; // the 3D pictures, once loaded; until then, or where 3D is missing, the emoji shows
 let loading = null;
 let open = false;
+let unlockTimer = null;
+
+const isLocked = (step) => Boolean(step.done && step.lockedUntil > Date.now());
+
+const PETALS = ["#ff8fb8", "#ffb35c", "#ffe066", "#7ee0a1", "#6fd3f7", "#8fa8ff", "#c79bff", "#ff9e9e"];
+
+/** One petal per step, colored in as steps are finished; the flower smiles when all are done. */
+function flowerSvg(total, done) {
+  const width = Math.min(9, 50 / total);
+  const petals = Array.from({ length: total }, (_, i) =>
+    `<ellipse cx="32" cy="15" rx="${width}" ry="13" transform="rotate(${(360 / total) * i} 32 32)" ${
+      i < done ? `fill="${PETALS[i % PETALS.length]}"` : 'fill="#fff" fill-opacity="0.22"'}/>`);
+  const smile = done === total ? '<path d="M27.5 33.5q4.5 5 9 0" fill="none" stroke="#7a4a00" stroke-width="2" stroke-linecap="round"/><circle cx="28.5" cy="29.5" r="1.5" fill="#7a4a00"/><circle cx="35.5" cy="29.5" r="1.5" fill="#7a4a00"/>' : "";
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${petals.join("")}<circle cx="32" cy="32" r="9.5" fill="#ffd84d"/>${smile}</svg>`;
+}
 
 function make(tag, className, text) {
   const el = document.createElement(tag);
@@ -19,13 +39,21 @@ function paint(root) {
     const done = routine.steps.filter((s) => s.done).length;
     const all = done === routine.steps.length;
     panel.className = `routine-panel routine-${routine.id} ${routine.steps.length > 6 ? "is-long" : ""} ${all ? "is-complete" : ""}`;
-    panel.querySelector(".routine-stars").textContent = all ? "All done! 🎉" : "★".repeat(done) + "☆".repeat(routine.steps.length - done);
+    panel.querySelector(".routine-cheer").textContent = all ? "All done! 🎉" : "";
+    const flower = panel.querySelector(".routine-flower");
+    flower.innerHTML = flowerSvg(routine.steps.length, done);
+    flower.setAttribute("aria-label", `${done} of ${routine.steps.length} done`);
     routine.steps.forEach((step, i) => {
       const card = panel.querySelector(".routine-cards").children[i];
       card.className = `routine-card ${step.done ? "is-done" : ""}`;
       card.setAttribute("aria-pressed", String(step.done));
+      card.setAttribute("aria-disabled", String(isLocked(step))); // not `disabled`, which would also block the hold
     });
   });
+  // Paint again when the next card unlocks
+  clearTimeout(unlockTimer);
+  const waits = shown.routines.flatMap((r) => r.steps).filter((s) => s.done).map((s) => s.lockedUntil - Date.now()).filter((ms) => ms > 0);
+  if (waits.length) unlockTimer = setTimeout(() => paint(root), Math.min(...waits) + 50);
 }
 
 /** Swap each emoji for its 3D picture. The 3D library is only fetched the first time the chart is opened. */
@@ -59,24 +87,118 @@ async function onResize(root) {
   if (!wasOpen) stage.playAll();
 }
 
+function tap(root, step) {
+  if (Date.now() - (step.tappedAt || 0) < DOUBLE_TAP_MS || isLocked(step)) return;
+  toggle(root, step);
+}
+
+/** Holding a locked card asks before undoing it. Letting go or sliding off early does nothing. */
+function watchHold(root, step, card) {
+  let timer = null;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  card.addEventListener("pointerdown", () => {
+    cancel();
+    if (isLocked(step)) timer = setTimeout(() => askUndo(root, step), HOLD_MS);
+  });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((name) => card.addEventListener(name, cancel));
+  card.addEventListener("contextmenu", (e) => e.preventDefault()); // a long press must not open a menu
+}
+
+function askUndo(root, step) {
+  if (!isLocked(step)) return;
+  if (shown.needs_pin) return askPin(root, step);
+  const note = root.children[root.children.length - 1];
+  const ask = make("div", "routine-ask", `Undo “${step.label}”?`);
+  const close = () => { if (note.children[0] === ask) note.replaceChildren(); };
+  const undo = make("button", "routine-undo", "Undo");
+  const keep = make("button", "routine-keep", "Keep");
+  undo.addEventListener("click", () => {
+    close();
+    if (step.done) toggle(root, step);
+  });
+  keep.addEventListener("click", close);
+  ask.append(undo, keep);
+  note.textContent = "";
+  note.append(ask);
+  setTimeout(close, ASK_MS);
+}
+
+function save(step, body) {
+  return fetch(`/api/routine/${step.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Keypad for the parent PIN. The step only changes once the hub has accepted the PIN. */
+function askPin(root, step) {
+  const note = root.children[root.children.length - 1];
+  const pad = make("div", "routine-pin");
+  pad.setAttribute("role", "dialog");
+  pad.setAttribute("aria-label", "Parent PIN");
+  const message = make("div", "routine-pin-message", `Parent PIN to undo “${step.label}”`);
+  message.setAttribute("role", "status");
+  const dots = make("div", "routine-pin-dots", "○○○○");
+  dots.setAttribute("aria-hidden", "true");
+  const keys = make("div", "routine-pin-keys");
+  let pin = "", busy = false, timer = null;
+  const close = () => { clearTimeout(timer); pin = ""; if (note.children[0] === pad) note.replaceChildren(); };
+  const stayOpen = () => { clearTimeout(timer); timer = setTimeout(close, PIN_MS); };
+  const show = () => { dots.textContent = "●".repeat(pin.length) + "○".repeat(4 - pin.length); };
+
+  async function press(key) {
+    if (busy) return;
+    stayOpen();
+    pin = key === "⌫" ? pin.slice(0, -1) : pin + key;
+    show();
+    if (pin.length < 4) return;
+    busy = true;
+    try {
+      const res = await save(step, { done: false, pin });
+      if (res.ok) {
+        step.done = false;
+        step.lockedUntil = 0;
+        paint(root);
+        close();
+      } else {
+        message.textContent = res.status === 429 ? "Too many tries. Wait 5 minutes." : res.status === 403 ? "Wrong PIN. Try again." : "Couldn't undo it. Try again.";
+      }
+    } catch {
+      message.textContent = "Couldn't reach the hub. Try again.";
+    }
+    pin = "";
+    busy = false;
+    show();
+  }
+
+  keys.append(...["1", "2", "3", "4", "5", "6", "7", "8", "9", "Cancel", "0", "⌫"].map((key) => {
+    const button = make("button", key === "Cancel" ? "routine-pin-cancel" : "routine-pin-key", key);
+    if (key === "⌫") button.setAttribute("aria-label", "Delete");
+    button.addEventListener("click", () => (key === "Cancel" ? close() : press(key)));
+    return button;
+  }));
+  pad.append(message, dots, keys);
+  note.textContent = "";
+  note.append(pad);
+  stayOpen();
+}
+
 async function toggle(root, step) {
-  const now = Date.now();
-  if (now - (step.tappedAt || 0) < DOUBLE_TAP_MS) return;
+  const now = Date.now(), lockedBefore = step.lockedUntil;
   step.tappedAt = now;
   step.done = !step.done; // show it at once; put back below if the hub does not save it
+  step.lockedUntil = step.done ? now + shown.lock_s * 1000 : 0;
   paint(root);
   if (stage && step.done) stage.play(step.id, { celebrate: true });
   const note = root.children[root.children.length - 1];
   try {
-    const res = await fetch(`/api/routine/${step.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ done: step.done }),
-    });
+    const res = await save(step, { done: step.done });
     if (!res.ok) throw new Error("not saved");
     note.textContent = "";
   } catch {
     step.done = !step.done;
+    step.lockedUntil = lockedBefore;
     paint(root);
     note.textContent = "Couldn't reach the hub. Try again.";
   }
@@ -86,7 +208,8 @@ function build(root) {
   const panels = shown.routines.map((routine) => {
     const panel = make("section");
     const head = make("div", "routine-head");
-    head.append(make("h2", "routine-title", routine.title), make("span", "routine-stars"));
+    head.append(make("h2", "routine-title", routine.title), make("span", "routine-cheer"), make("span", "routine-flower"));
+    head.children[2].setAttribute("role", "img");
     const cards = make("div", "routine-cards");
     cards.append(...routine.steps.map((step) => {
       const card = make("button");
@@ -94,8 +217,9 @@ function build(root) {
       art.dataset.step = step.id;
       art.setAttribute("aria-hidden", "true"); // the label already says it
       art.append(make("span", "routine-emoji", step.emoji));
-      card.append(art, make("span", "routine-label", step.label), make("span", "routine-star", "⭐️"));
-      card.addEventListener("click", () => toggle(root, step));
+      card.append(art, make("span", "routine-label", step.label), make("span", "routine-check", "✓"));
+      card.addEventListener("click", () => tap(root, step));
+      watchHold(root, step, card);
       return card;
     }));
     panel.append(head, cards);
@@ -123,6 +247,11 @@ function renderRoutine(root, data) {
     // Keep the same cards, so an update never replaces one mid-tap
     shown.routines.forEach((r, i) => r.steps.forEach((s, j) => { s.done = data.routines[i].steps[j].done; }));
   }
+  shown.lock_s = data.lock_s;
+  shown.needs_pin = data.needs_pin;
+  shown.routines.forEach((r, i) => r.steps.forEach((s, j) => {
+    s.lockedUntil = Date.now() + data.routines[i].steps[j].locked_s * 1000;
+  }));
   paint(root);
 }
 

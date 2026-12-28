@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     # Family to-do quadrant on the Today view (comma-separated names; colors follow the calendar owners)
     todo_owners: str = "Member A,Member B,Member C,Family"
     todo_princess_owner: str = ""  # this person's square gets an hourly storybook theme
+    routine_parent_pin: str = ""  # 4 digits, asked before a finished routine step is undone early; blank = no PIN
 
     # Refresh cadence (seconds)
     calendar_refresh_seconds: int = 600  # 10 min (PRD-01: 5–10 min)

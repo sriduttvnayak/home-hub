@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ from test_todos import _DOM, HUB_DIR
 from app import main
 from app.config import Settings
 from app.db import HubDatabase
-from app.routine_service import ROUTINES, STEP_IDS, RoutineService
+from app.routine_service import LOCK_S, ROUTINES, STEP_IDS, RoutineService
 
 
 class RoutineCase(unittest.TestCase):
@@ -25,8 +26,9 @@ class RoutineCase(unittest.TestCase):
         self.path = str(Path(tmp.name) / "hub.db")
         self.svc = self._service()
 
-    def _service(self) -> RoutineService:
-        return RoutineService(Settings(_env_file=None, timezone="America/Los_Angeles"), HubDatabase(self.path))
+    def _service(self, pin: str = "") -> RoutineService:
+        settings = Settings(_env_file=None, timezone="America/Los_Angeles", routine_parent_pin=pin)
+        return RoutineService(settings, HubDatabase(self.path))
 
     def _done(self, **kw) -> list:
         return [s["id"] for r in self.svc.get_today(**kw)["routines"] for s in r["steps"] if s["done"]]
@@ -55,6 +57,45 @@ class TestRoutineService(RoutineCase):
         self.assertEqual(self._done(now=late), ["b-story"])
         self.assertEqual(self._done(now=late + timedelta(minutes=1)), [])
 
+    def test_finished_step_stays_locked_for_15_minutes(self) -> None:
+        def left(at: datetime) -> int:
+            return self.svc.get_today(now=at)["routines"][0]["steps"][0]["locked_s"]
+
+        start = datetime(2026, 7, 2, 16, 0, tzinfo=timezone.utc)
+        self.assertEqual((LOCK_S, left(start)), (900, 0))
+        self.svc.set_done("m-potty", True, now=start)
+        self.svc.set_done("m-potty", True, now=start + timedelta(minutes=5))  # a repeat does not extend it
+        self.svc = self._service()  # nor does a restart end it
+        self.assertEqual([left(start + timedelta(minutes=m)) for m in (0, 5, 15, 60)], [900, 600, 0, 0])
+
+    def test_pin_guards_only_locked_steps_and_pauses_after_wrong_tries(self) -> None:
+        start = datetime(2026, 7, 2, 16, 0, tzinfo=timezone.utc)
+        self.svc.set_done("m-potty", True, now=start)
+        self.assertIsNone(self.svc.undo_refusal("m-potty", now=start))  # no PIN set
+        self.svc = self._service("2468")
+        refuse = lambda pin="", s=0, step="m-potty": self.svc.undo_refusal(step, pin, now=start + timedelta(seconds=s))
+        self.assertEqual([refuse() for _ in range(6)], ["wrong_pin"] * 6)  # a page that sends no PIN is not a guess
+        self.assertIsNone(refuse("2468"))
+        self.assertIsNone(refuse(step="m-teeth"))
+        self.assertEqual([refuse("0000") for _ in range(5)], ["wrong_pin"] * 4 + ["wait"])
+        self.assertEqual(refuse("2468", 299), "wait")
+        self.assertIsNone(refuse("2468", 300))
+        self.assertIsNone(refuse(s=900))  # unlocked by now
+        with self.assertLogs("app.routine_service", "WARNING") as logs:
+            self.svc = self._service("12ab")
+        self.assertNotIn("12ab", logs.output[0])
+        self.assertEqual(refuse("12ab"), "wrong_pin")
+
+    def test_database_from_before_the_lock_still_works(self) -> None:
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("DROP TABLE routine_done")
+            conn.execute("CREATE TABLE routine_done (day TEXT NOT NULL, step TEXT NOT NULL, PRIMARY KEY (day, step))")
+            conn.execute("INSERT INTO routine_done VALUES ('2026-07-02', 'm-potty')")
+        conn.close()
+        self.svc = self._service()
+        step = self.svc.get_today(now=datetime(2026, 7, 2, 16, 0, tzinfo=timezone.utc))["routines"][0]["steps"][0]
+        self.assertEqual((step["done"], step["locked_s"]), (True, 0))
+
 
 class TestRoutineApi(RoutineCase):
     def test_change_reaches_every_screen(self) -> None:
@@ -68,21 +109,68 @@ class TestRoutineApi(RoutineCase):
             self.assertEqual(client.patch("/api/routine/nope", json={"done": True}).status_code, 404)
             self.assertEqual(broadcast.await_count, 1)
 
+    def test_early_undo_needs_the_pin_and_never_reveals_it(self) -> None:
+        from fastapi.testclient import TestClient
+
+        self.svc = self._service("2468")
+        client = TestClient(main.app)
+        undo = lambda **pin: client.patch("/api/routine/m-potty", json={"done": False, **pin}).status_code
+        with patch.object(main, "routine_service", self.svc), patch.object(main.ws_manager, "broadcast", AsyncMock()):
+            client.patch("/api/routine/m-potty", json={"done": True})
+            body = client.get("/api/routine")
+            self.assertTrue(body.json()["needs_pin"])
+            self.assertNotIn("2468", body.text)
+            self.assertEqual([undo(), undo(pin="1111")], [403, 403])
+            self.assertEqual(self._done(), ["m-potty"])
+            self.assertEqual(undo(pin="2468"), 200)
+            self.assertEqual(self._done(), [])
+            client.patch("/api/routine/m-potty", json={"done": True})
+            self.assertEqual([undo(pin="1111") for _ in range(5)][-1], 429)
+
 
 _HARNESS = _DOM + """
 const { renderRoutine } = await import("./routine.js");
 let now = 1000000; Date.now = () => now;
-const data = (...done) => ({ routines: [{ id: "morning", title: "Morning", steps: ["a", "b"].map((id) => ({ id, label: id, emoji: "🪥", done: done.includes(id) })) }] });
+let timers = [], ids = 0; globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms, id: ++ids }); return ids; }; globalThis.clearTimeout = (id) => { timers = timers.filter((t) => t.id !== id); };
+const fire = (ms) => { const due = timers.filter((t) => t.ms === ms); timers = timers.filter((t) => t.ms !== ms); due.forEach((t) => t.fn()); return due.length; };
+const locked = (c) => c.attrs["aria-disabled"] === "true";
+const data = (...done) => ({ lock_s: 900, routines: [{ id: "morning", title: "Morning", steps: ["a", "b"].map((id) => ({ id, label: id, emoji: "🪥", done: done.includes(id), locked_s: 0 })) }] });
 const calls = []; let ok = true;
-globalThis.fetch = async (url, o) => { calls.push([o.method, url, o.body]); return { ok }; };
+globalThis.fetch = async (url, o) => { calls.push([o.method, url, o.body]); return { ok, status }; };
+let status = 200;
 const root = new El("div"), out = {};
 renderRoutine(root, data());
 const cards = root.querySelector(".routine-cards").children;
-const look = () => [cards.map((c) => c.className.includes("is-done")), root.querySelector(".routine-stars").textContent];
+const look = () => [cards.map((c) => c.className.includes("is-done")), root.querySelector(".routine-cheer").textContent, root.querySelector(".routine-flower").innerHTML.split("fill-opacity").length - 1];
 out.start = look();
 out.emoji = root.querySelector(".routine-emoji").textContent;
 await cards[0].on.click(); now += 100; await cards[0].on.click();
 out.doubleTap = [look(), calls.length, calls[0]];
+now += 14 * 60000; await cards[0].on.click();
+out.locked = [look()[0], locked(cards[0]), locked(cards[1]), calls.length];
+now += 60001; timers[0].fn();
+out.unlocked = [look()[0], locked(cards[0]), timers.length];
+const fromHub = data("a"); fromHub.routines[0].steps[0].locked_s = 60; renderRoutine(root, fromHub);
+out.lockedElsewhere = [locked(cards[0]), timers.map((t) => t.ms)];
+const note = root.querySelector(".routine-note"), hold = () => { cards[0].on.pointerdown(); return fire(3000); };
+cards[1].on.pointerdown(); out.holdOpen = fire(3000);
+cards[0].on.pointerdown(); cards[0].on.pointerup(); out.shortHold = [fire(3000), note.textContent];
+hold(); await cards[0].on.click(); out.ask = [note.textContent, look()[0], calls.length];
+note.querySelector(".routine-keep").on.click(); out.keep = [note.textContent, look()[0]];
+hold(); fire(8000); out.askEnds = note.textContent;
+hold(); ok = false; note.querySelector(".routine-undo").on.click(); await new Promise(setImmediate);
+out.undoFailed = [look()[0], locked(cards[0])];
+hold(); ok = true; note.querySelector(".routine-undo").on.click(); await new Promise(setImmediate);
+out.parentUndo = [look()[0], locked(cards[0]), calls.at(-1)[2], note.textContent];
+const pinData = data("a"); pinData.needs_pin = true; pinData.routines[0].steps[0].locked_s = 60; renderRoutine(root, pinData);
+const type = async (keys) => { for (const k of keys) root.querySelector(".routine-pin-keys").children.find((b) => b.textContent === k).on.click(); await new Promise(setImmediate); };
+const pinText = () => root.querySelector(".routine-pin-message").textContent;
+hold(); const sent = calls.length;
+await type("12⌫4"); out.pinTyping = [root.querySelector(".routine-pin-dots").textContent, calls.length - sent];
+ok = false; status = 403; await type("56"); out.pinWrong = [calls.at(-1)[2], look()[0], locked(cards[0]), pinText()];
+status = 429; await type("1456"); out.pinWait = pinText();
+ok = true; await type("2468"); out.pinRight = [look()[0], locked(cards[0]), note.textContent];
+renderRoutine(root, pinData); hold(); fire(30000); out.pinCloses = note.textContent;
 renderRoutine(root, data("a", "b"));
 out.allDone = look();
 out.sameCards = root.querySelector(".routine-cards").children[0] === cards[0];
@@ -160,7 +248,7 @@ class TestRoutineFrontend(unittest.TestCase):
         })
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_taps_star_steps_and_failures_are_put_back(self) -> None:
+    def test_taps_finish_steps_and_failures_are_put_back(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             shutil.copy(HUB_DIR / "app/static/js/routine.js", td)
             (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
@@ -168,12 +256,27 @@ class TestRoutineFrontend(unittest.TestCase):
             res = subprocess.run(["node", "harness.js"], cwd=td, capture_output=True, text=True, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout), {
-            "start": [[False, False], "☆☆"],
+            "start": [[False, False], "", 2],
             "emoji": "🪥",
-            "doubleTap": [[[True, False], "★☆"], 1, ["PATCH", "/api/routine/a", '{"done":true}']],
-            "allDone": [[True, True], "All done! 🎉"],
+            "doubleTap": [[[True, False], "", 1], 1, ["PATCH", "/api/routine/a", '{"done":true}']],
+            "locked": [[True, False], True, False, 1],      # taps do nothing for 15 minutes; other steps still work
+            "unlocked": [[True, False], False, 0],       # then it can be undone
+            "lockedElsewhere": [True, [60050]],               # after a reload or a tap on another screen
+            "holdOpen": 0,                                  # only a locked card can be held
+            "shortHold": [0, ""],
+            "ask": ["Undo “a”?UndoKeep", [True, False], 1],  # nothing changes until it is confirmed
+            "keep": ["", [True, False]],
+            "askEnds": "",
+            "undoFailed": [[True, False], True],            # not saved: still done and still locked
+            "parentUndo": [[False, False], False, '{"done":false}', ""],
+            "pinTyping": ["●●○○", 0],                      # nothing is sent until all 4 digits are in
+            "pinWrong": ['{"done":false,"pin":"1456"}', [True, False], True, "Wrong PIN. Try again."],
+            "pinWait": "Too many tries. Wait 5 minutes.",
+            "pinRight": [[False, False], False, ""],
+            "pinCloses": "",
+            "allDone": [[True, True], "All done! 🎉", 0],
             "sameCards": True,                    # a live update never swaps a card mid-tap
-            "failed": [[True, True], True],       # not saved: star goes back, message shown
+            "failed": [[True, True], True],       # not saved: check goes back, message shown
             "undo": [[True, False], ""],
         })
 

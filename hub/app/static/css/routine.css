@@ -33,20 +33,30 @@
 .routine-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
 }
 
 .routine-title {
-  margin: 0;
+  margin: 0 auto 0 0;
   font-size: 28px;
   font-weight: 800;
 }
 
-.routine-stars {
+.routine-cheer {
   font-size: 24px;
   font-weight: 800;
-  letter-spacing: 2px;
   color: #ffd84d;
+}
+
+/* Taller than the title on purpose; the margins keep it from taking height from the cards */
+.routine-flower {
+  width: 64px;
+  height: 64px;
+  margin: -8px 0;
+}
+
+.routine-flower svg {
+  display: block;
 }
 
 .routine-cards {
@@ -88,6 +98,9 @@
   font: inherit;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-user-select: none; /* holding a card must not select its text */
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .routine-art {
@@ -125,22 +138,32 @@
   font-weight: 700;
 }
 
-.routine-star {
+.routine-check {
   display: none;
   position: absolute;
-  top: 6px;
-  right: 12px;
-  font-size: 46px;
-  line-height: 1;
-  color: #ffd84d;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fff;
+  color: #059669;
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 36px;
+  text-align: center;
+}
+
+.routine-card[aria-disabled="true"] {
+  cursor: default;
 }
 
 .routine-card.is-done {
-  border-color: #ffd84d;
+  border-color: #6ee7b7;
   background: rgba(52, 211, 153, 0.38);
 }
 
-.is-done .routine-star {
+.is-done .routine-check {
   display: block;
 }
 
@@ -154,6 +177,76 @@
   background: #9f1239;
   color: #fff;
   font-weight: 600;
+}
+
+.routine-ask {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.routine-note:has(.routine-ask) {
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.routine-note:has(.routine-pin) {
+  bottom: 50%;
+  transform: translate(-50%, 50%);
+  padding: 20px;
+  border-radius: 24px;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 0 0 200vmax rgba(0, 0, 0, 0.55); /* dims the chart behind it */
+}
+
+.routine-pin {
+  width: 264px;
+  text-align: center;
+}
+
+.routine-pin-dots {
+  margin: 12px 0 16px;
+  font-size: 26px;
+  letter-spacing: 10px;
+  text-indent: 10px;
+}
+
+.routine-pin-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.routine-pin-keys button {
+  height: 60px;
+  padding: 0;
+  border: none;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  font-size: 24px;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.routine-pin-keys .routine-pin-cancel {
+  font-size: 15px;
+}
+
+.routine-ask button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.routine-ask .routine-undo {
+  background: #9f1239;
 }
 
 /* iPad upright: one routine above the other */

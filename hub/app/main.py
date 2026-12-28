@@ -345,6 +345,11 @@ class TodoUpdate(BaseModel):
     done: bool
 
 
+class RoutineUpdate(BaseModel):
+    done: bool
+    pin: str = ""
+
+
 async def _change_todos(action, *args) -> Any:
     """Run a change, tell every dashboard, and answer with result/message like the plug does."""
     try:
@@ -382,7 +387,11 @@ async def api_routine() -> Dict[str, Any]:
 
 
 @app.patch("/api/routine/{step}")
-async def api_routine_update(step: str, req: TodoUpdate) -> Any:
+async def api_routine_update(step: str, req: RoutineUpdate) -> Any:
+    if not req.done:
+        refusal = await asyncio.to_thread(routine_service.undo_refusal, step, req.pin)
+        if refusal:
+            return JSONResponse({"result": refusal}, status_code=429 if refusal == "wait" else 403)
     if not await asyncio.to_thread(routine_service.set_done, step, req.done):
         return JSONResponse({"result": "failed", "message": "Unknown step"}, status_code=404)
     data = await asyncio.to_thread(routine_service.get_today)
