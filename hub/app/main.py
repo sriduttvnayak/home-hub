@@ -101,40 +101,55 @@ def _should_poll_cloud(has_cached_data: bool) -> bool:
     return True
 
 
+GATE_RECHECK_SECONDS = 30
+
+
+def _poll_delay(polled: bool, interval: int) -> int:
+    """After a skipped poll, recheck soon so data refreshes when a dashboard connects or Night Mode ends."""
+    return interval if polled else min(GATE_RECHECK_SECONDS, interval)
+
+
 async def _calendar_loop() -> None:
     while True:
+        polled = True
         try:
-            has_cache = bool((calendar_service.get_cached() or {}).get("synced_at_utc"))
-            if _should_poll_cloud(has_cache):
+            cached = calendar_service.get_cached() or {}
+            has_cache = bool(cached.get("synced_at_utc")) and not cached.get("demo_mode")
+            polled = _should_poll_cloud(has_cache)
+            if polled:
                 data = await calendar_service.refresh()
                 await ws_manager.broadcast({"type": "calendar_update", "data": data})
         except Exception as exc:
             logger.warning("Calendar loop error: %s", exc)
-        await asyncio.sleep(settings.calendar_refresh_seconds)
+        await asyncio.sleep(_poll_delay(polled, settings.calendar_refresh_seconds))
 
 
 async def _weather_loop() -> None:
     while True:
+        polled = True
         try:
             has_cache = bool((weather_service.get_cached() or {}).get("synced_at_utc"))
-            if _should_poll_cloud(has_cache):
+            polled = _should_poll_cloud(has_cache)
+            if polled:
                 data = await weather_service.refresh()
                 await ws_manager.broadcast({"type": "weather_update", "data": data})
         except Exception as exc:
             logger.warning("Weather loop error: %s", exc)
-        await asyncio.sleep(settings.weather_refresh_seconds)
+        await asyncio.sleep(_poll_delay(polled, settings.weather_refresh_seconds))
 
 
 async def _winix_loop() -> None:
     while True:
+        polled = True
         try:
             has_cache = bool((winix_service.get_cached() or {}).get("synced_at_utc"))
-            if _should_poll_cloud(has_cache):
+            polled = _should_poll_cloud(has_cache)
+            if polled:
                 data = await winix_service.refresh()
                 await ws_manager.broadcast({"type": "winix_update", "data": data})
         except Exception as exc:
             logger.warning("Winix loop error: %s", exc)
-        await asyncio.sleep(settings.winix_refresh_seconds)
+        await asyncio.sleep(_poll_delay(polled, settings.winix_refresh_seconds))
 
 
 async def _dyson_loop() -> None:
@@ -150,36 +165,41 @@ async def _dyson_loop() -> None:
 async def _plug_loop() -> None:
     """Recheck the plug's real state, since it can also be switched outside the hub (app, button, schedule)."""
     while True:
+        polled = True
         try:
             plug = wyze_service.get_cached()
             # Skip after an auth failure: repeating rejected logins could lock the Wyze account
-            if plug["configured"] and not plug["auth_expired"] and _should_poll_cloud(plug["is_on"] is not None):
+            if plug["configured"] and not plug["auth_expired"]:
+                polled = _should_poll_cloud(plug["is_on"] is not None)
+            if polled and plug["configured"] and not plug["auth_expired"]:
                 data = await wyze_service.refresh()
                 await ws_manager.broadcast({"type": "plug_update", "data": data})
         except Exception as exc:
             logger.warning("Plug loop error: %s", exc)
-        await asyncio.sleep(settings.wyze_refresh_seconds)
+        await asyncio.sleep(_poll_delay(polled, settings.wyze_refresh_seconds))
 
 
 async def _stocks_loop() -> None:
     while True:
+        polled = True
         try:
             has_cache = bool((stocks_service.get_cached() or {}).get("synced_at_utc"))
-            if _should_poll_cloud(has_cache):
+            polled = _should_poll_cloud(has_cache)
+            if polled:
                 data = await stocks_service.refresh()
                 await ws_manager.broadcast({"type": "stocks_update", "data": data})
         except Exception as exc:
             logger.warning("Stocks loop error: %s", exc)
         # Poll every 3 min while US market is open/extended, every 15 min when closed
         interval = 180 if compute_us_market_state() != "Closed" else 900
-        await asyncio.sleep(interval)
+        await asyncio.sleep(_poll_delay(polled, interval))
 
 
 async def _commute_loop() -> None:
-    """Seed initial commute routes once on cold boot; ongoing updates happen on-demand when viewing Around."""
+    """Seed commute routes on cold boot or after an address edit; ongoing updates happen on-demand when viewing Around."""
     try:
         cached_routes = commute_service.get_cached().get("routes") or []
-        if not cached_routes:
+        if not cached_routes or commute_service.addresses_changed():
             data = await commute_service.refresh(force_live=False, source="auto")
             await ws_manager.broadcast({"type": "commute_update", "data": data})
     except Exception as exc:
@@ -415,7 +435,7 @@ async def api_pond_state() -> Dict[str, Any]:
 @app.get("/api/pond/history")
 async def api_pond_history(
     hours: int = Query(default=24, ge=1, le=336),
-    include_sim: bool = Query(default=True),
+    include_sim: Optional[bool] = Query(default=None),
 ) -> Dict[str, Any]:
     points = db.get_pond_history(hours=hours, include_sim=include_sim)
     return {"hours": hours, "count": len(points), "points": points}

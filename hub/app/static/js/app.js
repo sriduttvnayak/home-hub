@@ -367,7 +367,8 @@ setTimeout(() => {
 }, msToNextMinute);
 setInterval(fetchHealth, 60000);
 setInterval(() => {
-  if (state.activeTab === "around") ensureWindyMap(false);
+  // Never load the map behind the black night screen; tickClock() restores it in the morning
+  if (state.activeTab === "around" && $("night-overlay").classList.contains("hidden")) ensureWindyMap(false);
 }, 60 * 60 * 1000); // checks hourly; only actually reloads Windy once every 6 hours
 setInterval(() => {
   if (state.calMode === "today" && state.stocks && (state.stocks.watchlist || []).length > 3) {

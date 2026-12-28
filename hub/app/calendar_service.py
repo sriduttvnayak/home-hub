@@ -60,36 +60,14 @@ def _parse_ics_bytes(
         else:
             end_dt = start_dt + timedelta(hours=1)
 
-        # For multi-day all-day events, DTEND is exclusive in iCal; emit per covered day in window
-        if all_day:
-            day_cursor = max(start_dt.date(), window_start.date())
-            last_day = min((end_dt - timedelta(days=1)).date(), window_end.date())
-            if last_day < day_cursor:
-                last_day = day_cursor
-            while day_cursor <= last_day:
-                events.append(
-                    {
-                        "title": summary,
-                        "date": day_cursor.isoformat(),
-                        "start_iso": datetime.combine(day_cursor, time.min, tzinfo=tz).isoformat(),
-                        "end_iso": datetime.combine(day_cursor, time.max, tzinfo=tz).isoformat(),
-                        "all_day": True,
-                        "location": str(comp.get("LOCATION", "") or "").strip(),
-                        "source_id": source.id,
-                        "source_name": source.name,
-                        "owner": source.owner,
-                        "color": source.color,
-                    }
-                )
-                day_cursor += timedelta(days=1)
-        else:
+        def emit(day: date, start: datetime, end: datetime, is_all_day: bool) -> None:
             events.append(
                 {
                     "title": summary,
-                    "date": start_dt.date().isoformat(),
-                    "start_iso": start_dt.isoformat(),
-                    "end_iso": end_dt.isoformat(),
-                    "all_day": False,
+                    "date": day.isoformat(),
+                    "start_iso": start.isoformat(),
+                    "end_iso": end.isoformat(),
+                    "all_day": is_all_day,
                     "location": str(comp.get("LOCATION", "") or "").strip(),
                     "source_id": source.id,
                     "source_name": source.name,
@@ -97,6 +75,27 @@ def _parse_ics_bytes(
                     "color": source.color,
                 }
             )
+
+        # Events under 24h (even past midnight) stay one card on their start day
+        if not all_day and end_dt - start_dt < timedelta(hours=24):
+            emit(start_dt.date(), start_dt, end_dt, False)
+            continue
+
+        # Longer events get one entry per covered day in the window. The end is exclusive: an event
+        # finishing at midnight doesn't touch that day.
+        first_day = start_dt.date()
+        last_day = max(first_day, (end_dt - timedelta(microseconds=1)).date())
+        day = max(first_day, window_start.date())
+        while day <= min(last_day, window_end.date()):
+            midnight = datetime.combine(day, time.min, tzinfo=tz)
+            next_midnight = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz)
+            starts_today = not all_day and start_dt > midnight
+            ends_today = not all_day and end_dt < next_midnight
+            if starts_today or ends_today:
+                emit(day, max(start_dt, midnight), min(end_dt, next_midnight), False)
+            else:
+                emit(day, midnight, datetime.combine(day, time.max, tzinfo=tz), True)
+            day += timedelta(days=1)
     return events
 
 

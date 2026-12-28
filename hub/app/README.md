@@ -24,9 +24,10 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 
 ## Gotchas
 
-- **Night Mode / Idle gating (`main.py`):** `_should_poll_cloud()` skips Calendar, Weather, Winix, and Stocks polling during 10 PM–6 AM local time or when `ws_manager.has_clients()` is `False` (once cached data exists).
+- **Night Mode / Idle gating (`main.py`):** `_should_poll_cloud()` skips Calendar, Weather, Winix, and Stocks polling during 10 PM–6 AM local time or when `ws_manager.has_clients()` is `False` (once cached data exists; demo events don't count). A skipped poll is rechecked every 30s, so data refreshes soon after a dashboard connects or Night Mode ends.
 - **Plug state (`_plug_loop`):** rechecked every 5 min under the same gating (read-only, never switches the plug); stops after an auth failure until a manual refresh or plug action succeeds.
 - **Commute refresh (`POST /api/commute/refresh`):** `?source=tab` respects TTL and per-route schedules; `?source=manual` passes `force_live=True` with a 60s debounce.
+- **SIM vs real pond data:** SIM rows are hidden from state and charts while real hardware has reported in the last 7 days (`include_sim=true` on `/api/pond/history` still returns them).
 - **Canonical MQTT topics:**
   - `pond/telemetry` (QoS 1, retained): `ts_utc`, `device_id`, `sim_mode`, `metrics.{ph,tds_ppm,turbidity_ntu,water_temp_c}`, `alert_state`, `sensor_fault_flags`
   - `pond/health` (QoS 1, retained, LWT `status: "offline"`): `ts_utc`, `device_id`, `status`, `uptime_s`, `rssi_dbm`, `reset_reason`, `crash_count`

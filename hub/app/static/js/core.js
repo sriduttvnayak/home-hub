@@ -136,6 +136,8 @@ function tickClock() {
   const shouldShowNight = (inNightWindow || state.nightManual) && Date.now() > state.nightPeekUntil;
   $("night-overlay").classList.toggle("hidden", !shouldShowNight);
   if (shouldShowNight && state.windyLoaded) unloadWindyMap();
+  // Bring the map back once the screen is really awake (not for a 15s peek during the night window)
+  if (!shouldShowNight && !inNightWindow && state.activeTab === "around" && !state.windyLoaded) ensureWindyMap();
 }
 
 /* ---------- Tab Switching (<150ms instant DOM toggle) ---------- */

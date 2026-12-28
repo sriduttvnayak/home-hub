@@ -197,6 +197,19 @@ class HubDatabase:
             "crash_count": crash_count,
         }
 
+    @staticmethod
+    def _sim_filter(conn: sqlite3.Connection) -> str:
+        """Hide SIM rows while real hardware has reported within the last 7 days."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        has_real = conn.execute(
+            """
+            SELECT EXISTS (SELECT 1 FROM pond_telemetry WHERE sim_mode = 0 AND received_utc >= ?)
+                OR EXISTS (SELECT 1 FROM pond_health WHERE sim_mode = 0 AND received_utc >= ?)
+            """,
+            (cutoff, cutoff),
+        ).fetchone()[0]
+        return "sim_mode = 0" if has_real else "1 = 1"
+
     def get_latest_pond_state(self, stale_minutes: int = 30) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
         cutoff_24h = (now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -205,14 +218,16 @@ class HubDatabase:
             conn = self._connect()
             try:
                 # Prefer real hardware data if present within last 7 days; otherwise fall back to latest (including SIM)
+                rows = self._sim_filter(conn)
                 t_row = conn.execute(
-                    "SELECT * FROM pond_telemetry ORDER BY ts_utc DESC, id DESC LIMIT 1"
+                    f"SELECT * FROM pond_telemetry WHERE {rows} ORDER BY ts_utc DESC, id DESC LIMIT 1"
                 ).fetchone()
+                # Arrival order, not ts_utc: an MQTT last-will ("offline") carries its connect-time timestamp
                 h_row = conn.execute(
-                    "SELECT * FROM pond_health ORDER BY ts_utc DESC, id DESC LIMIT 1"
+                    f"SELECT * FROM pond_health WHERE {rows} ORDER BY id DESC LIMIT 1"
                 ).fetchone()
                 count_24h = conn.execute(
-                    "SELECT COUNT(*) AS c FROM pond_telemetry WHERE ts_utc >= ?",
+                    f"SELECT COUNT(*) AS c FROM pond_telemetry WHERE ts_utc >= ? AND {rows}",
                     (cutoff_24h,),
                 ).fetchone()["c"]
                 sim_count = conn.execute(
@@ -300,7 +315,8 @@ class HubDatabase:
             "health": health,
         }
 
-    def get_pond_history(self, hours: int = 24, include_sim: bool = True) -> List[Dict[str, Any]]:
+    def get_pond_history(self, hours: int = 24, include_sim: Optional[bool] = None) -> List[Dict[str, Any]]:
+        """Return chart points; by default SIM rows are hidden once real hardware is reporting."""
         hours = max(1, min(hours, 24 * 14))
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
@@ -308,6 +324,8 @@ class HubDatabase:
         with self._lock:
             conn = self._connect()
             try:
+                if include_sim is None:
+                    include_sim = self._sim_filter(conn) == "1 = 1"
                 if include_sim:
                     rows = conn.execute(
                         """

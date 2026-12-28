@@ -97,6 +97,11 @@ def _in_windows(now_minutes: int, raw: Any) -> bool:
     return False
 
 
+def _route_key(origin: Dict[str, Any], dest: Dict[str, Any]) -> str:
+    """Identify a route by its endpoints, so editing an address invalidates what was cached for it."""
+    return f"{origin.get('lat')},{origin.get('lon')}>{dest.get('lat')},{dest.get('lon')}"
+
+
 class CommuteService:
     """Computes driving times from home to configured destinations (7 AM–8:30 PM every 30 min)."""
 
@@ -106,6 +111,7 @@ class CommuteService:
         self.cache_file = Path(settings.cache_dir) / "commute_cache.json"
         self.cache_file.parent.mkdir(parents=True, exist_ok=True)
         self._osrm_cache: Dict[str, Dict[str, Any]] = {}
+        self._route_keys: Dict[str, str] = {}  # route id -> endpoints its shown duration belongs to
         self._last_manual_refresh_utc: Optional[datetime] = None
         self._latest: Optional[Dict[str, Any]] = self._load_cache()
 
@@ -116,6 +122,8 @@ class CommuteService:
                 if isinstance(raw, dict):
                     if isinstance(raw.get("osrm_cache"), dict):
                         self._osrm_cache = raw.pop("osrm_cache")
+                    if isinstance(raw.get("route_keys"), dict):
+                        self._route_keys = raw.pop("route_keys")
                     return raw
             except Exception:
                 return None
@@ -163,6 +171,15 @@ class CommuteService:
             return _in_windows(now_mins, sched.get("weekends_holidays"))
         return _in_windows(now_mins, sched.get("weekdays"))
 
+    def _endpoints_changed(self, origin: Dict[str, Any], dest: Dict[str, Any]) -> bool:
+        known = self._route_keys.get(str(dest.get("id") or dest["name"]))
+        return known is not None and known != _route_key(origin, dest)
+
+    def addresses_changed(self) -> bool:
+        """True when commute.yaml was edited so that a displayed duration belongs to an old address."""
+        cfg = self._load_config()
+        return bool(cfg) and any(self._endpoints_changed(cfg["origin"], d) for d in cfg["destinations"])
+
     def is_stale(self, ttl_seconds: int = 900) -> bool:
         """Return True if cached commute data is missing or older than ttl_seconds."""
         if not self._latest or not self._latest.get("routes"):
@@ -182,11 +199,18 @@ class CommuteService:
         elapsed = (datetime.now(timezone.utc) - self._last_manual_refresh_utc).total_seconds()
         return max(0.0, cooldown_seconds - elapsed)
 
-    def _get_cached_osrm(self, dest: Dict[str, Any], ttl_seconds: int = 604800) -> Optional[Dict[str, Any]]:
+    def _get_cached_osrm(
+        self,
+        dest: Dict[str, Any],
+        ttl_seconds: int = 604800,
+        origin: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
         """Reuse static OSRM baseline duration for up to 7 days to avoid redundant OSRM calls."""
         dest_id = str(dest.get("id") or dest["name"])
         entry = self._osrm_cache.get(dest_id)
         if not isinstance(entry, dict) or entry.get("duration_min") is None:
+            return None
+        if origin is not None and entry.get("route_key") != _route_key(origin, dest):
             return None
         fetched = entry.get("fetched_at_utc")
         if not fetched:
@@ -360,7 +384,8 @@ class CommuteService:
             return self.get_cached()
 
         # On-demand Around-tab refresh: return cached if still fresh (< 15 min)
-        if source == "tab" and not self.is_stale(tab_ttl_seconds):
+        addresses_changed = self.addresses_changed()
+        if source == "tab" and not self.is_stale(tab_ttl_seconds) and not addresses_changed:
             return self.get_cached()
 
         # Manual refresh button: 60s debounce to prevent double-tap TomTom bursts
@@ -375,6 +400,7 @@ class CommuteService:
         ttkey = self.settings.tomtom_api_key.strip()
         gkey = self.settings.google_maps_api_key.strip()
         api_errors: List[str] = []
+        live_providers: Set[str] = set()
 
         def _attach_style(route: Dict[str, Any], dest: Dict[str, Any]) -> Dict[str, Any]:
             for key in ("bg", "border", "color", "logo_url", "logo_svg"):
@@ -389,6 +415,7 @@ class CommuteService:
                     try:
                         res = await self._fetch_tomtom_route(client, origin, dest, ttkey)
                         if res:
+                            live_providers.add("TomTom")
                             return _attach_style(res, dest)
                     except httpx.HTTPStatusError as exc:
                         code = exc.response.status_code if exc.response is not None else "?"
@@ -402,11 +429,23 @@ class CommuteService:
                         else:
                             api_errors.append(f"TomTom HTTP {code}")
                             logger.warning("TomTom fetch failed (HTTP %s) for %s", code, dest.get("name"))
+                    except Exception as exc:
+                        api_errors.append("TomTom unreachable")
+                        logger.warning("TomTom fetch failed for %s: %s — falling back", dest.get("name"), safe_error(exc))
                 if use_live and gkey:
-                    res = await self._fetch_google_route(client, origin, dest, gkey)
-                    if res:
-                        return _attach_style(res, dest)
-                cached_osrm = self._get_cached_osrm(dest)
+                    try:
+                        res = await self._fetch_google_route(client, origin, dest, gkey)
+                        if res:
+                            live_providers.add("Google")
+                            return _attach_style(res, dest)
+                    except Exception as exc:
+                        api_errors.append(
+                            f"Google HTTP {exc.response.status_code}"
+                            if isinstance(exc, httpx.HTTPStatusError)
+                            else "Google unreachable"
+                        )
+                        logger.warning("Google fetch failed for %s: %s — falling back", dest.get("name"), safe_error(exc))
+                cached_osrm = self._get_cached_osrm(dest, origin=origin)
                 if cached_osrm:
                     return _attach_style(cached_osrm, dest)
                 res = await self._fetch_osrm_route(client, origin, dest)
@@ -414,6 +453,7 @@ class CommuteService:
                     self._osrm_cache[str(res["id"])] = {
                         "duration_min": res["duration_min"],
                         "distance_mi": res.get("distance_mi"),
+                        "route_key": _route_key(origin, dest),
                         "fetched_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     }
                     return _attach_style(res, dest)
@@ -434,11 +474,12 @@ class CommuteService:
         async with httpx.AsyncClient(timeout=12.0) as client:
             routes = list(await asyncio.gather(*[_one(client, d) for d in destinations]))
 
-        # Preserve last known good duration per route if a transient fetch failed
+        # Preserve last known good duration per route if a transient fetch failed (never for an old address)
+        moved_ids = {d.get("id") or d["name"] for d in destinations if self._endpoints_changed(origin, d)}
         prev_by_id = {
             r.get("id"): r
             for r in ((self._latest or {}).get("routes") or [])
-            if r.get("duration_min") is not None
+            if r.get("duration_min") is not None and r.get("id") not in moved_ids
         }
         merged_routes: List[Dict[str, Any]] = []
         for r in routes:
@@ -447,17 +488,16 @@ class CommuteService:
             else:
                 merged_routes.append(r)
 
-        if all(r.get("duration_min") is None for r in merged_routes) and self._latest:
+        if all(r.get("duration_min") is None for r in merged_routes) and self._latest and not moved_ids:
             return self.get_cached()
 
         any_live = any(r.get("live_traffic") for r in merged_routes)
-        provider = (
-            "TomTom Live Traffic"
-            if any_live and ttkey
-            else "Google Live Traffic"
-            if any_live and gkey
-            else "OSRM"
-        )
+        if live_providers:
+            provider = f"{' + '.join(sorted(live_providers, reverse=True))} Live Traffic"
+        elif any_live:  # only preserved live routes, so keep the label they were fetched under
+            provider = (self._latest or {}).get("provider") or "OSRM"
+        else:
+            provider = "OSRM"
 
         payload = {
             "configured": True,
@@ -468,9 +508,11 @@ class CommuteService:
             "routes": merged_routes,
         }
         self._latest = payload
+        self._route_keys = {str(d.get("id") or d["name"]): _route_key(origin, d) for d in destinations}
         try:
             to_save = dict(payload)
             to_save["osrm_cache"] = self._osrm_cache
+            to_save["route_keys"] = self._route_keys
             self.cache_file.write_text(json.dumps(to_save), encoding="utf-8")
         except Exception:
             pass
