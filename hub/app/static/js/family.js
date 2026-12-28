@@ -180,6 +180,19 @@ function renderWatchlistPage() {
   }
 }
 
+/* Forecast at the event's destination; the server only sends it for places away from home */
+function eventWeatherHtml(wx, compact) {
+  if (!wx) return "";
+  const uvCls = wx.uv_max >= 8 ? "uv-very-high" : wx.uv_max >= 6 ? "uv-high" : "";
+  const rain = wx.precip_pct != null ? `<span class="${wx.precip_pct >= 20 ? "day-wx-rain" : ""}">Rain ${wx.precip_pct}%</span>` : "";
+  const uv = wx.uv_max != null ? `<span class="${uvCls}">UV ${wx.uv_max}</span>` : "";
+  const temps = `<span class="event-wx-temp">${wx.high}°/${wx.low}°</span>`;
+  return `
+    <div class="event-wx ${compact ? "is-compact" : ""}" title="${escapeHtml(wx.place)}: ${escapeHtml(wx.label)}">
+      ${weatherSvg(wx.icon)}<span class="event-wx-place">${escapeHtml(wx.place)}</span>${temps}${rain}${uv}
+    </div>`;
+}
+
 /* ---------- Render Family Calendar ---------- */
 function renderCalendar(data) {
   if (!data) return;
@@ -319,6 +332,7 @@ function renderCalendar(data) {
             <div class="event-bar" style="background:${barBg}"></div>
             <div class="event-title"></div>
             <span class="event-owner-dots">${dotsHtml}</span>
+            ${eventWeatherHtml(ev.weather, true)}
           `;
           card.querySelector(".event-title").textContent = ev.title;
         } else {
@@ -339,6 +353,7 @@ function renderCalendar(data) {
             </div>
             <div class="event-title"></div>
             ${ev.location ? `<div class="event-loc"></div>` : ""}
+            ${eventWeatherHtml(ev.weather, false)}
           `;
           card.querySelector(".event-title").textContent = ev.title;
           if (ev.location) card.querySelector(".event-loc").textContent = ev.location;

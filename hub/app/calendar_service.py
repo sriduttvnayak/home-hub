@@ -14,6 +14,7 @@ import recurring_ical_events
 from icalendar import Calendar
 
 from .config import CalendarSource, Settings
+from .event_weather import EventWeather
 from .safe_errors import redact_urls, safe_error
 
 logger = logging.getLogger("hub.calendar")
@@ -233,6 +234,7 @@ class CalendarService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.tz = ZoneInfo(settings.timezone)
+        self.event_weather = EventWeather(settings)
         self.cache_file = Path(settings.cache_dir) / "calendar_cache.json"
         self.cache_file.parent.mkdir(parents=True, exist_ok=True)
         # Last good events per feed, so one failing feed doesn't blank that person's calendar
@@ -329,6 +331,7 @@ class CalendarService:
 
         self._source_events = source_events
         deduped = _deduplicate_events(raw_events)
+        await self.event_weather.annotate(deduped)
         payload = {
             "demo_mode": False,
             "stale_cache": used_cached_feed,

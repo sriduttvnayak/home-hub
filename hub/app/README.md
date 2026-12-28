@@ -15,6 +15,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 | `mqtt_worker.py` | Eclipse Mosquitto subscriber for `pond/telemetry` and `pond/health` |
 | `sim_publisher.py` | Deterministic `SIM` payloads for testing without hardware |
 | `calendar_service.py` | Multi-person Google/iCloud `.ics` + CalDAV aggregator with cross-calendar deduplication |
+| `event_weather.py` | Destination forecast (temps, rain, UV) for calendar events 20+ miles from home; sends only the city, never the street address or title |
 | `weather_service.py` | Open-Meteo primary + optional secondary city, AQI, sunrise/sunset, hourly Temp/UV/Wind/weather code |
 | `commute_service.py` | TomTom → Google → OSRM routing with per-route `live_traffic_schedule`, US federal holidays, `exclude_days`, 7d OSRM cache, 15m tab TTL, 60s manual cooldown |
 | `stocks_service.py` | Market quotes with US market-hours/holiday/early-close state machine |
