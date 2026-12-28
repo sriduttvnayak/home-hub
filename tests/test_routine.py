@@ -173,12 +173,14 @@ out.parentUndo = [look()[0], locked(cards[0]), calls.at(-1)[2], note.textContent
 const pinData = data("a"); pinData.needs_pin = true; pinData.routines[0].steps[0].locked_s = 60; renderRoutine(root, pinData);
 const type = async (keys) => { for (const k of keys) root.querySelector(".routine-pin-keys").children.find((b) => b.textContent === k).on.click(); await new Promise(setImmediate); };
 const pinText = () => root.querySelector(".routine-pin-message").textContent;
-hold(); const sent = calls.length;
-await type("12⌫4"); out.pinTyping = [root.querySelector(".routine-pin-dots").textContent, calls.length - sent];
-ok = false; status = 403; await type("56"); out.pinWrong = [calls.at(-1)[2], look()[0], locked(cards[0]), pinText()];
+const corner = () => root.querySelector(".routine-pin-corner"), filled = () => root.querySelector(".routine-pin-dots").children.map((d) => d.className === "is-on");
+hold(); const sent = calls.length, empty = corner().textContent;
+await type("12"); const typed = corner().textContent; corner().on.click(); await type("4"); out.pinTyping = [filled(), empty, typed, calls.length - sent];
+ok = false; status = 403; await type("56"); out.pinWrong = [calls.at(-1)[2], look()[0], locked(cards[0]), pinText(), filled().includes(true), corner().textContent];
 status = 429; await type("1456"); out.pinWait = pinText();
 ok = true; await type("2468"); out.pinRight = [look()[0], locked(cards[0]), note.textContent];
-renderRoutine(root, pinData); hold(); fire(30000); out.pinCloses = note.textContent;
+renderRoutine(root, pinData); hold(); corner().on.click(); out.pinCancel = note.textContent;
+hold(); fire(30000); out.pinCloses = note.textContent;
 renderRoutine(root, data("a", "b"));
 out.allDone = look();
 out.sameCards = root.querySelector(".routine-cards").children[0] === cards[0];
@@ -337,8 +339,9 @@ class TestRoutineFrontend(unittest.TestCase):
             "askEnds": "",
             "undoFailed": [[True, False], True],            # not saved: still done and still locked
             "parentUndo": [[False, False], False, '{"done":false}', ""],
-            "pinTyping": ["●●○○", 0],                      # nothing is sent until all 4 digits are in
-            "pinWrong": ['{"done":false,"pin":"1456"}', [True, False], True, "Wrong PIN. Try again."],
+            "pinTyping": [[True, True, False, False], "Cancel", "Delete", 0],                      # nothing is sent until all 4 digits are in
+            "pinWrong": ['{"done":false,"pin":"1456"}', [True, False], True, "Wrong PIN. Try again.", False, "Cancel"],
+            "pinCancel": "",
             "pinWait": "Too many tries. Wait 5 minutes.",
             "pinRight": [[False, False], False, ""],
             "pinCloses": "",

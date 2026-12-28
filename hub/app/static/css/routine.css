@@ -207,48 +207,116 @@
   box-shadow: 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
+/* The parent PIN looks and works like the iPad's passcode screen: the page blurs away behind round keys */
 .routine-note:has(.routine-pin) {
-  bottom: 50%;
-  transform: translate(-50%, 50%);
-  padding: 20px;
-  border-radius: 24px;
-  background: var(--surface-2);
-  box-shadow: 0 0 0 1px var(--border-strong), 0 0 0 200vmax rgba(0, 0, 0, 0.55); /* dims the chart behind it */
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  transform: none;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  border-radius: 0;
+  background: rgba(12, 14, 24, 0.72);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  backdrop-filter: blur(30px) saturate(1.6);
 }
 
 .routine-pin {
-  width: 264px;
   text-align: center;
+  font-weight: 400;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.routine-pin-title {
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.routine-pin-message {
+  min-height: 22px;
+  margin-top: 6px;
+  font-size: 17px;
+  line-height: 22px;
+  color: rgba(255, 255, 255, 0.75);
 }
 
 .routine-pin-dots {
-  margin: 12px 0 16px;
-  font-size: 26px;
-  letter-spacing: 10px;
-  text-indent: 10px;
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin: 24px 0 36px;
+}
+
+.routine-pin-dots span {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+}
+
+.routine-pin-dots .is-on {
+  background: #fff;
 }
 
 .routine-pin-keys {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, 82px);
+  justify-content: center;
+  gap: 16px 24px;
 }
 
 .routine-pin-keys button {
-  height: 60px;
+  height: 82px;
   padding: 0;
   border: none;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.12);
+  background: none;
   color: #fff;
   font: inherit;
-  font-size: 24px;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   cursor: pointer;
 }
 
-.routine-pin-keys .routine-pin-cancel {
-  font-size: 15px;
+.routine-pin-keys .routine-pin-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 36px;
+  line-height: 38px;
+  transition: background-color 0.35s ease-out; /* lights up at once, fades when let go */
+}
+
+.routine-pin-key:not([data-letters=""])::after {
+  content: attr(data-letters);
+  margin-right: -2px; /* the spacing after the last letter */
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 12px;
+  letter-spacing: 2px;
+}
+
+.routine-pin-keys .routine-pin-key:active {
+  background: rgba(255, 255, 255, 0.5);
+  transition: none;
+}
+
+.routine-pin-key:nth-child(10) {
+  grid-column: 2; /* 0 sits in the middle */
+}
+
+.routine-pin-keys .routine-pin-corner {
+  font-size: 17px;
+}
+
+.routine-pin-corner:active {
+  opacity: 0.4;
 }
 
 .routine-ask button {

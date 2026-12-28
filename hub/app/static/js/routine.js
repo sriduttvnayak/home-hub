@@ -5,6 +5,7 @@
 const DOUBLE_TAP_MS = 700; // small fingers often tap twice; the second tap must not undo the first
 const HOLD_MS = 3000; // nothing on screen hints at the hold, so a child does not find it by watching
 const ASK_MS = 8000;
+const KEY_LETTERS = { 2: "ABC", 3: "DEF", 4: "GHI", 5: "JKL", 6: "MNO", 7: "PQRS", 8: "TUV", 9: "WXYZ" };
 const PIN_MS = 30000; // the keypad closes after this long without a key
 let shown = null; // every routine, also the one not on the page
 let view = null; // id of the routine on the page; null shows them all
@@ -143,29 +144,40 @@ function save(step, body) {
   });
 }
 
-/** Keypad for the parent PIN. The step only changes once the hub has accepted the PIN. */
+/** Keypad for the parent PIN, laid out like the iPad's passcode screen. The step only changes once the hub has accepted the PIN. */
 function askPin(root, step) {
   const note = root.children[root.children.length - 1];
   const pad = make("div", "routine-pin");
   pad.setAttribute("role", "dialog");
+  pad.setAttribute("aria-modal", "true");
   pad.setAttribute("aria-label", "Parent PIN");
-  const message = make("div", "routine-pin-message", `Parent PIN to undo “${step.label}”`);
+  pad.addEventListener("touchstart", () => {}, { passive: true }); // Safari only shows a key as pressed when something listens for touches
+  const message = make("div", "routine-pin-message", `Undo “${step.label}”`);
   message.setAttribute("role", "status");
-  const dots = make("div", "routine-pin-dots", "○○○○");
+  const dots = make("div", "routine-pin-dots");
+  dots.append(...[0, 1, 2, 3].map(() => make("span", "")));
   dots.setAttribute("aria-hidden", "true");
-  const keys = make("div", "routine-pin-keys");
+  const keys = make("div", "routine-pin-keys"), corner = make("button", "routine-pin-corner", "Cancel"); // turns into Delete while there are digits
   let pin = "", busy = false, timer = null;
   const close = () => { clearTimeout(timer); pin = ""; if (note.children[0] === pad) note.replaceChildren(); };
   const stayOpen = () => { clearTimeout(timer); timer = setTimeout(close, PIN_MS); };
-  const show = () => { dots.textContent = "●".repeat(pin.length) + "○".repeat(4 - pin.length); };
+  const show = () => {
+    [...dots.children].forEach((dot, i) => { dot.className = i < pin.length ? "is-on" : ""; });
+    corner.textContent = pin ? "Delete" : "Cancel";
+  };
+  const shake = () => { // once, as the iPad does for a wrong passcode
+    if (!dots.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    dots.animate([0, -18, 18, -18, 18, -6, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 400, easing: "ease-in-out" });
+  };
 
   async function press(key) {
     if (busy) return;
     stayOpen();
-    pin = key === "⌫" ? pin.slice(0, -1) : pin + key;
+    pin = key === "Delete" ? pin.slice(0, -1) : pin + key;
     show();
     if (pin.length < 4) return;
     busy = true;
+    let wrong = false;
     try {
       const res = await save(step, { done: false, pin });
       if (res.ok) {
@@ -174,6 +186,7 @@ function askPin(root, step) {
         paint(root);
         close();
       } else {
+        wrong = res.status === 403;
         message.textContent = res.status === 429 ? "Too many tries. Wait 5 minutes." : res.status === 403 ? "Wrong PIN. Try again." : "Couldn't undo it. Try again.";
       }
     } catch {
@@ -182,15 +195,18 @@ function askPin(root, step) {
     pin = "";
     busy = false;
     show();
+    if (wrong) shake();
   }
 
-  keys.append(...["1", "2", "3", "4", "5", "6", "7", "8", "9", "Cancel", "0", "⌫"].map((key) => {
-    const button = make("button", key === "Cancel" ? "routine-pin-cancel" : "routine-pin-key", key);
-    if (key === "⌫") button.setAttribute("aria-label", "Delete");
-    button.addEventListener("click", () => (key === "Cancel" ? close() : press(key)));
+  keys.append(...["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map((key) => {
+    const button = make("button", "routine-pin-key", key);
+    button.dataset.letters = KEY_LETTERS[key] || "";
+    button.setAttribute("aria-label", key); // without the letters
+    button.addEventListener("click", () => press(key));
     return button;
-  }));
-  pad.append(message, dots, keys);
+  }), corner);
+  corner.addEventListener("click", () => (pin ? press("Delete") : close()));
+  pad.append(make("div", "routine-pin-title", "Enter Parent PIN"), message, dots, keys);
   note.textContent = "";
   note.append(pad);
   stayOpen();
