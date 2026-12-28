@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import List
 
 STATIC = Path(__file__).resolve().parents[1] / "hub/app/static"
-OWN_FILES = ["routine3d.js", "routine-bake.js", "routine-clay.js", "routine-kit.js", "routine-models.js"]
+OWN_FILES = ["routine3d.js", "routine-*.js", "paper/*.js", "pictures/*.js"]
 RISKY = re.compile(
     r"\beval\s*\(|\bFunction\s*\(|\b(?:inner|outer)HTML\b|insertAdjacentHTML|document\.write"
     r"|\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?://|[\"'`]//"
@@ -60,10 +60,10 @@ def changed_files(folder: Path, version: str) -> List[str]:
 
 
 def risky_code() -> List[str]:
-    paths = [STATIC / "js" / name for name in OWN_FILES] + sorted((STATIC / "js/pictures").glob("*.js"))
+    paths = [p for pattern in OWN_FILES for p in sorted((STATIC / "js").glob(pattern))]
     return [
         f"{p.relative_to(STATIC)}:{n}: risky code `{m.group()}`"
-        for p in paths if p.exists()
+        for p in paths
         for n, line in enumerate(p.read_text().splitlines(), 1)
         for m in RISKY.finditer(line)
     ]

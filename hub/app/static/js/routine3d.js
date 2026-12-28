@@ -1,13 +1,12 @@
-/* Draws the routine chart's 3D pictures. One hidden WebGL canvas renders every card's model and copies it onto the
+/* Draws the routine chart's pictures. One hidden WebGL canvas renders every card's model and copies it onto the
    card, and frames are only drawn while a short show is playing, so a still chart costs no GPU time. */
 import { bake } from "./routine-bake.js";
-import { THREE, star } from "./routine-kit.js";
-import { MODELS } from "./routine-models.js";
+import { THREE } from "./routine-basics.js";
+import { star } from "./routine-paper.js";
 
 const SHOW_MS = 2800;
 const FRAME_MS = 1000 / 30 - 2; // 30 a second is smooth enough here and halves the work on a 60 or 120 Hz iPad
 const MAX_PX = 1200; // a canvas without its stylesheet would otherwise grow with every resize
-const kindOf = (stepId) => (stepId in MODELS ? stepId : stepId.slice(stepId.indexOf("-") + 1));
 
 /** Soft studio light for the shiny parts to reflect: a pale room with a few glowing panels. */
 function studioReflections(renderer) {
@@ -65,12 +64,12 @@ function buildScene() {
   key.position.set(-2.6, 6.4, 3.4);
   rim.position.set(5, 3, -3);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.mapSize.set(2048, 2048);
   Object.assign(key.shadow.camera, { left: -2.1, right: 2.1, top: 2.1, bottom: -2.1, near: 1, far: 13 });
   key.shadow.normalBias = 0.025;
   key.shadow.radius = 6;
   const floor = buildFloor();
-  const party = [...Array(10)].map((_, i) => star(0.17, ["#ffe066", "#ff8fc0", "#7dd3fc"][i % 3]));
+  const party = [...Array(10)].map((_, i) => star(1, ["#ffe066", "#ff8fc0", "#7dd3fc"][i % 3]));
   scene.add(new THREE.HemisphereLight("#ffffff", "#a994c9", 0.45), key, rim, floor, ...party);
   return { scene, camera, party, floor };
 }
@@ -106,8 +105,10 @@ function place(model) {
   return Object.assign(model, { holder, floor: min.y, middle: (min.y - lean + max.y) / 2, tall: max.y - min.y + lean, wide: 2 * Math.max(max.x, -min.x) });
 }
 
-/** `makeRenderer` is replaceable so tests can run without a GPU. */
-function createStage(makeRenderer = studioRenderer) {
+/** `art` comes from loadArt() in routine-models.js. `makeRenderer` is replaceable so tests can run without a GPU. */
+function createStage(art, makeRenderer = studioRenderer) {
+  const makers = { ...art.MODELS }, broken = new Set();
+  const kindOf = (stepId) => (stepId in makers ? stepId : stepId.slice(stepId.indexOf("-") + 1));
   const renderer = makeRenderer(); // throws where WebGL is missing; the caller keeps the emoji
   const { scene, camera, party, floor } = buildScene();
   if (renderer.isWebGLRenderer) {
@@ -122,6 +123,22 @@ function createStage(makeRenderer = studioRenderer) {
   let waiting = []; // pictures not built yet: one per frame, so opening the page never freezes it
   let frame = 0, last = 0, size = "";
 
+  /** Build a picture the first time it is needed. If that fails, fetch its backup and draw it again; the emoji stays meanwhile. */
+  function build(kind) {
+    try {
+      models[kind] = place(bake(makers[kind]()));
+    } catch (err) {
+      if (broken.has(kind)) return; // its backup failed too, or is on its way
+      broken.add(kind);
+      console.warn(`The "${kind}" picture failed, using its backup`, err);
+      art.backup().then((spare) => {
+        makers[kind] = spare[kind];
+        cards.forEach((_, other) => { if (kindOf(other) === kind) waiting.push(other); });
+        wake();
+      }).catch((e) => console.warn("The backup did not load", e));
+    }
+  }
+
   function draw(id, p, celebrate) {
     const card = cards.get(id), { canvas } = card;
     const w = canvas.width, h = canvas.height;
@@ -133,7 +150,9 @@ function createStage(makeRenderer = studioRenderer) {
       camera.updateProjectionMatrix();
     }
     const kind = kindOf(id);
-    const model = models[kind] || (models[kind] = place(bake(MODELS[kind]())));
+    if (!models[kind]) build(kind);
+    const model = models[kind];
+    if (!model) return;
     model.tick(p, finished.has(id), celebrate);
     floor.position.y = model.floor - 0.01;
     const s = squash(p);
@@ -191,7 +210,7 @@ function createStage(makeRenderer = studioRenderer) {
   }
 
   return {
-    has: (id) => kindOf(id) in MODELS,
+    has: (id) => kindOf(id) in makers,
     /** `onReady` runs once, when the first picture is on the canvas. */
     add: (id, canvas, onReady = null) => cards.set(id, { canvas, onReady }),
     play,

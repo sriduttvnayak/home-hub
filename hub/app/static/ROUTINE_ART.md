@@ -4,17 +4,17 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 
 ## The idea
 
-**One soft clay toy per card, doing the chore.** The chart shows no captions, so if a picture needs explaining, it isn't finished.
+**One paper cutout per card, doing the chore.** The chart shows no captions, so if a picture needs explaining, it isn't finished.
 
 ## Look
 
 1. **One subject, at most one helper.** Tooth + brush, hair + comb, bowl + spoon. Anything else must earn its place.
 2. **Read it by its outline.** It should be recognizable as a plain silhouette at card size (about 270 × 170 px). Exaggerate the telling part, such as the tooth's roots or the shoe's toe cap.
-3. **Smooth and chunky.** Shapes melt into each other like clay. No hard edges, visible seams, wires or thin straps. Trim thinner than about 0.04 units turns to noise.
+3. **Smooth and chunky.** Simple outlines with generous curves. Strips thinner than about 0.04 units turn to noise.
 4. **Few, bold details.** Three big ones beat ten small ones. Leave out stitching, texture and lettering.
-5. **Clean toy colors.** Use the shared palette `C` in `js/routine-kit.js`: one main color, white or cream, and one accent. Yellow is the usual accent (stars, bows). It must stand out on both the orange morning and the blue bedtime panel.
-6. **Soft clay, not plastic.** The default finish is nearly matte. Use `matte` for fur, towels, paper and foam, and `glossy` for eyes. Only water, glass and bubbles are shinier. `sculpt()` adds shallow hand-pressed dents by itself; don't add fingerprints or other fine marks, which turn to noise at card size.
-7. **Faces are optional and always the same.** Use `face()`: glossy eyes, rosy cheeks, small smile. Never scared or scolding. Two may start out unhappy, because finishing the step cheers them up: the grumpy sunscreen sun and the sad, dirty tooth. Keep it gentle, never scary. Best on the thing being cared for; skip it on clothes, the potty and furniture.
+5. **Clean toy colors.** Use the shared palette `C` in `js/routine-basics.js`: one main color, white or cream, and one accent. Yellow is the usual accent (stars, bows). It must stand out on both the orange morning and the blue bedtime panel.
+6. **Flat card in layers.** Every part is one matte color. Shade with a second, darker or lighter piece, not with gradients or texture. Lay pieces about 0.05 apart, so each casts a soft shadow on the one behind; parts that move in front stay within about 0.35, or their shadow turns into a gray patch.
+7. **Faces are optional and always the same.** Use `face()`: big dark eyes, rosy cheeks, small smile. Never scared or scolding. Two may start out unhappy, because finishing the step cheers them up: the grumpy sunscreen sun and the sad, dirty tooth. Keep it gentle, never scary. Best on the thing being cared for; skip it on clothes, the potty and furniture.
 8. **No stand and no background.** The stage adds a soft floor shadow, the light and the camera. A model never brings its own.
 9. **Original designs only.** No film or brand characters, logos or recognizable costumes.
 
@@ -30,19 +30,22 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 ## iPad budget
 
 - Nothing is drawn while the chart is still.
-- About 75k triangles and 12 separate parts per model after fusing (`routine-bake.js`). The shoes (96k) and breakfast (17 parts) are over; don't use them as the yardstick.
-- Under 0.25 s to build on a Mac, on a freshly opened page (all were under 0.22 s in December 2026). Raise `detail` only where an edge looks ragged, usually on thin, wide shapes.
-- All 12 pictures together stay under 33 ms a frame. They took about 16 ms on a Mac in December 2026; not measured on the iPad.
+- Paper: under 6k triangles and 20 separate parts per picture after fusing (`routine-bake.js`), and under 0.1 s to build on a Mac. In December 2026 the slowest took 0.07 s, and drawing took about 4 ms per picture; not measured on the iPad.
+- Low-poly backup: under 0.25 s to build, about 8 ms to draw.
 - No image files, downloaded models, bloom, blur or other full-screen effects.
+
+## The backup
+
+If a paper picture fails, its low-poly version takes its place; if that fails too, the emoji stays. To switch the whole chart, set `STYLE` in `js/routine-models.js` to `"lowpoly"`. The low-poly versions are made automatically from the clay models in `js/pictures/`, so a picture needs a clay model there to have a backup.
 
 ## Adding a picture
 
-1. Add the step in `hub/app/routine_service.py`. The part of its id after `m-` or `b-` picks the model, so both routines can share one. To give one step its own version, add its full id to `MODELS`, like `b-milk`.
-2. Write a maker in its own file, `js/pictures/<step>.js`, that returns `{ group, tick(p) }`, and add it to `MODELS` in `js/routine-models.js`.
-3. Build it from `clay([...forms], color, { k, cut, detail })`. `k` is how far shapes melt together; `cut` carves out. Reuse `star`, `bow`, `face` and `bubbles`.
+1. Add the step in `hub/app/routine_service.py`. The part of its id after `m-` or `b-` picks the picture, so both routines can share one. To give one step its own version, add its full id to `MODELS`, like `b-milk`.
+2. Write a maker in its own file, `js/paper/<step>.js`, that returns `{ group, tick(p) }`, and add it to `MODELS` in `js/routine-paper-models.js`. Do the same for its backup: a clay model in `js/pictures/`, built with `clay([...forms], color, { k, cut, detail })`, listed in `js/routine-lowpoly.js`.
+3. Cut it from outlines: `cut(smooth(points), color, z)`. `mirror` completes a right half; `oval`, `box`, `strip`, `arc` and `starry` make the common shapes. Reuse `star`, `bow`, `face` and `bubbles`.
 4. Keep it centered, 1.4–2.6 units tall and under 3.3 wide at rest. The tests reject anything outside 1–3 tall or 4 wide.
 5. Keep the step's emoji: it shows while the picture builds and on devices without 3D.
-6. Look at it with `scripts/preview.py`: `/pictures?ids=m-<step>&at=0,0.2,0.4,0.7`.
+6. Look at it with `scripts/preview.py`: `/pictures?ids=m-<step>&at=0,0.2,0.4,0.7`; add `&style=lowpoly` for the backup.
 7. Run `./scripts/test-mac.sh test_routine` with Node installed, or the picture checks are skipped.
 
 ## Before calling it done
@@ -51,4 +54,4 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 - [ ] Looks right on both panel colors, with the iPad sideways and upright.
 - [ ] Nothing is cut off at rest or mid-show (check around 20%, 40% and 70%).
 - [ ] Edges are smooth when enlarged, and nothing pokes through or floats by accident.
-- [ ] It looks like it came from the same toy box as its neighbors.
+- [ ] It looks like it came from the same set as its neighbors.

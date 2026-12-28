@@ -21,10 +21,11 @@
   const tick = () => { const all = queue; queue = []; all.forEach((f) => f(now)); };
 
   const { createStage } = await import("/static/js/routine3d.js");
+  const { loadArt } = await import("/static/js/routine-models.js");
   const ask = new URLSearchParams(location.search), list = (k, d) => (ask.get(k) || d).split(",");
   const every = (await (await fetch("/api/routine")).json()).routines.flatMap((r) => r.steps.map((s) => s.id));
   const ids = list("ids", every.join()), at = list("at", "0,0.4").map(Number);
-  const sheet = document.getElementById("sheet"), stage = createStage(), builds = [], draws = [];
+  const sheet = document.getElementById("sheet"), stage = createStage(await loadArt(ask.get("style") || undefined)), builds = [], draws = [];
   const across = ids.length > 4 && at.length < 4 ? 2 : 1; // two steps side by side keeps a long sheet on one screen
   sheet.style.gridTemplateColumns = `repeat(${at.length * across}, 1fr)`;
   const SHOW_MS = 2800; // as in routine3d.js

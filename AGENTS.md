@@ -24,7 +24,7 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 ## Skip Unless Needed
 
 - `hub/app/static/vendor/` — minified three.js (~750 KB). Never read or hand-edit it. To upgrade, replace the whole folder from npm, then run the check below.
-- 3D routine pictures — `ROUTINE_ART.md`, `js/pictures/`, `js/routine3d.js` and `js/routine-{bake,clay,kit,models}.js` in `hub/app/static/`. Read these only when the task changes or debugs the 3D pictures. `js/routine.js` (the chart itself) is not included.
+- 3D routine pictures — `ROUTINE_ART.md`, `js/paper/`, `js/pictures/`, `js/routine3d.js` and `js/routine-*.js` in `hub/app/static/`. Read these only when the task changes or debugs the 3D pictures. `js/routine.js` (the chart itself) is not included.
 
 ## Commands
 
@@ -47,6 +47,6 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 ## Keeping AI Sessions Cheap
 
 - Never search `hub/app/static/vendor/` (minified; one match can return 700 KB). `rg` skips it through `.ignore`; with `grep -r` add `--exclude-dir=vendor`.
-- Read one slice: its README row, its module, its tests. Editing a 3D picture needs only `js/pictures/<step>.js` and `js/routine-kit.js`.
+- Read one slice: its README row, its module, its tests. Editing a 3D picture needs only `js/paper/<step>.js` and `js/routine-paper.js`.
 - Group related changes, then test, look and deploy once.
 - Start a new chat for an unrelated topic; long chats cost far more than the code does.

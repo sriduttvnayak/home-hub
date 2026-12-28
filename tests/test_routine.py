@@ -203,15 +203,20 @@ console.log(JSON.stringify(out));
 
 _STAGE_HARNESS = """
 const { createStage } = await import("./js/routine3d.js");
-const { MODELS } = await import("./js/routine-models.js");
-const { THREE } = await import("./js/routine-kit.js");
+const { loadArt } = await import("./js/routine-models.js");
+const { THREE } = await import("./js/routine-basics.js");
 const { bake } = await import("./js/routine-bake.js");
 const ids = JSON.parse(process.argv[2]), out = {};
 let queue = [], renders = 0, now = 0;
 globalThis.requestAnimationFrame = (f) => queue.push(f);
 globalThis.cancelAnimationFrame = () => { queue = []; };
 const run = (ms) => { let frames = 0; for (const end = now + ms; now < end && queue.length; now += 33) { const q = queue; queue = []; q.forEach((f) => f(now)); frames++; } return frames; };
-const stage = createStage(() => ({ domElement: {}, setSize() {}, render() { renders++; } }));
+console.warn = () => {};
+const art = await loadArt(), { MODELS } = art, spare = (await loadArt("lowpoly")).MODELS;
+const every = [...Object.entries(MODELS), ...Object.entries(spare).map(([k, make]) => [`lowpoly ${k}`, make])];
+out.backupMissing = Object.keys(MODELS).filter((k) => !(k in spare));
+const fake = () => ({ domElement: {}, setSize() {}, render() { renders++; } });
+const stage = createStage(art, fake);
 const pen = { clearRect() {}, drawImage() {} };
 out.missing = ids.filter((id) => !stage.has(id));
 let ready = 0;
@@ -226,7 +231,7 @@ stage.play(ids[0], { celebrate: true }); run(500); stage.stop();
 out.stopped = queue.length;
 // Every model must move during its show, stay on its card, and end exactly where it started
 const pose = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); const all = []; m.group.traverseVisible((o) => all.push(...o.matrixWorld.elements.map((v) => Math.round(v * 1e4) / 1e4 + 0))); return JSON.stringify(all); };
-out.bad = Object.entries(MODELS).filter(([, make]) => {
+out.bad = every.filter(([, make]) => {
   const m = make(), rest = pose(m, 0), size = new THREE.Box3().setFromObject(m.group).getSize(new THREE.Vector3());
   return pose(m, 0.4) === rest || pose(m, 0) !== rest || rest.includes("null") || !(size.y > 1 && size.y < 3 && size.x < 4);
 }).map(([name]) => name);
@@ -237,21 +242,32 @@ const area = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); let sum = 0
     for (let c = 0; c < (o.isInstancedMesh ? o.count : 1); c++) { at.copy(o.matrixWorld); if (o.isInstancedMesh) { const l = new THREE.Matrix4(); o.getMatrixAt(c, l); at.multiply(l); }
       for (let i = 0; i < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(a, g.index ? g.index.getX(i + k) : i + k).applyMatrix4(at)); sum += t.set(...v).getArea(); } } }); return sum; };
 const meshes = (m) => { let n = 0; m.group.traverse((o) => { n += o.isMesh ? 1 : 0; }); return n; };
-out.fusedWrong = Object.entries(MODELS).filter(([, make]) => {
+out.fusedWrong = every.filter(([, make]) => {
   const plain = make(), fused = bake(make());
   return meshes(fused) >= meshes(plain) || [0, 0.23, 0.4, 0.71].some((p) => {
     const a = box(plain, p), b = box(fused, p), s = area(plain, p);
     return a.some((x, i) => Math.abs(x - b[i]) > 0.01) || Math.abs(s - area(fused, p)) / s > 0.001;
   });
 }).map(([name]) => name);
+// A picture that cannot be built is replaced by its low-poly version, and the others carry on; if that fails too, the emoji stays
+const broken = () => { throw new Error("broken"); }, shown = [], settle = () => new Promise(setImmediate);
+const tryOut = async (backup) => {
+  shown.length = 0; queue = [];
+  const s = createStage({ MODELS: { ...MODELS, teeth: broken }, backup }, fake);
+  ["m-teeth", "m-hair"].forEach((id) => s.add(id, { clientWidth: 280, clientHeight: 170, width: 0, height: 0, getContext: () => pen }, () => shown.push(id)));
+  s.resize(); run(500); await settle(); run(500); await settle(); run(500);
+  return [[...shown], queue.length];
+};
+out.backup = [await tryOut(art.backup), await tryOut(async () => ({ teeth: broken })), await tryOut(async () => { throw new Error("away"); })];
+queue = [];
 // The grumpy sun smiles once sunscreen is on: midway through that show, and from then on; it scowls again after an undo
-const sun = bake(MODELS.sunscreen()), mood = (...a) => { sun.tick(...a); let n = 0; sun.group.traverseVisible((o) => { if (o.isMesh) n += o.geometry.index.count; }); return n; };
+const sun = bake(MODELS.sunscreen()), mood = (...a) => { sun.tick(...a); let n = 0; sun.group.traverseVisible((o) => { if (o.isMesh) n += (o.geometry.index || o.geometry.attributes.position).count; }); return n; };
 const scowl = mood(0), smile = mood(0, true);
 out.sun = [scowl !== smile, mood(0.3, true, true) !== mood(0.3, true), mood(0.7, true, true) === mood(0.7, true), mood(0) === scowl];
 // The tooth is dirty until brushed: spots go one by one while finishing the step, and it stays clean afterwards
 // The hair works the same way: messy, combed during that show, then in two ponytails
 for (const name of ["teeth", "hair"]) {
-  const m = bake(MODELS[name]()), looks = (...a) => { m.tick(...a); let n = 0; m.group.traverseVisible((o) => { if (o.isMesh) n += o.geometry.index.count; }); return n; };
+  const m = bake(MODELS[name]()), looks = (...a) => { m.tick(...a); let n = 0; m.group.traverseVisible((o) => { if (o.isMesh) n += (o.geometry.index || o.geometry.attributes.position).count; }); return n; };
   out[name] = [looks(0) !== looks(0, true), looks(0.4, true, true) !== looks(0.4, true), looks(0.99, true, true) === looks(0.99, true), looks(0) === looks(0, false)];
 }
 renders = 0; stage.setDone("m-sunscreen", true); stage.setDone("m-sunscreen", true); run(500); out.redrawn = [renders, queue.length];
@@ -274,7 +290,8 @@ class TestRoutineFrontend(unittest.TestCase):
             "missing": [], "onePerFrame": 1, "stillPictures": [len(STEP_IDS)] * 2,
             "idle": 0,              # a still chart asks for no frames
             "showEnds": [True, 0],
-            "stopped": 0, "bad": [], "fusedWrong": [],
+            "stopped": 0, "bad": [], "fusedWrong": [], "backupMissing": [],
+            "backup": [[["m-hair", "m-teeth"], 0], [["m-hair"], 0], [["m-hair"], 0]],
             "sun": [True, True, True, True], "teeth": [True] * 4, "hair": [True] * 4, "redrawn": [1, 0],
         })
 

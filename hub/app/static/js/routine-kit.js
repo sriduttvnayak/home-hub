@@ -1,17 +1,8 @@
-/* Shared parts for the routine pictures in pictures/: palette, finishes, faces, bows, stars and timing helpers. */
-import * as THREE from "../vendor/three-0.184.0/three.module.min.js";
+/* Shared parts for the clay models in pictures/: finishes, faces, bows and stars. */
+import { THREE, TAU, C, swell, part, ease, group } from "./routine-basics.js";
 import { sculpt, touch, egg, limb, rope, brick, puck, loop, custom } from "./routine-clay.js";
 
 const { PI, sin, cos, abs, max, min, hypot, atan2 } = Math;
-const TAU = PI * 2;
-const C = {
-  white: "#fffdfa", cream: "#fff0d2", pink: "#ff5fa2", blush: "#ffb3d1", red: "#ff4d5e", orange: "#ff9a3d", yellow: "#ffd640",
-  green: "#5ccf7f", sky: "#4fbdf7", blue: "#5b7cfa", purple: "#8b6cf6", ink: "#2f2140", water: "#7edcff",
-};
-
-const swell = (p) => sin(PI * p); // 0 at rest, 1 mid-show
-const part = (p, from, to) => min(1, max(0, (p - from) / (to - from))); // progress through one stretch of the show
-const ease = (x) => x * x * (3 - 2 * x);
 
 /** Soft modeling clay by default, `matte` for cloth and fur, `glossy` for eyes. */
 function mesh(geometry, color, { pos = [0, 0, 0], rot = [0, 0, 0], scale = 1, matte = false, glossy = false, ...rest } = {}) {
@@ -23,15 +14,6 @@ function mesh(geometry, color, { pos = [0, 0, 0], rot = [0, 0, 0], scale = 1, ma
   m.scale.set(...(Array.isArray(scale) ? scale : [scale, scale, scale]));
   m.castShadow = m.receiveShadow = !rest.transparent;
   return m;
-}
-
-function group(children, { pos = [0, 0, 0], rot = [0, 0, 0], scale = 1 } = {}) {
-  const g = new THREE.Group();
-  g.add(...children);
-  g.position.set(...pos);
-  g.rotation.set(...rot);
-  g.scale.setScalar(scale);
-  return g;
 }
 
 const clay = (forms, color, how, look) => mesh(sculpt(forms, how), color, look);

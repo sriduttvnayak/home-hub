@@ -15,10 +15,13 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `routine.js` | Tap-to-finish routine chart on the personal page; loads the 3D pictures when first opened, emoji from `routine_service.py` until then |
 | `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step; shadows, reflections and camera |
 | `routine-bake.js` | Fuses the still parts of each model so it draws in about a third of the calls |
-| `routine-models.js` | Which picture each step uses |
-| `pictures/*.js` | One 3D picture and its short animation per file; design rules in [`ROUTINE_ART.md`](ROUTINE_ART.md) |
-| `routine-kit.js` | Shared parts for the pictures: palette, finishes, faces, bows, stars, timing |
-| `routine-clay.js` | Melts simple forms into smooth toy shapes for the pictures |
+| `routine-models.js` | Picks the picture style: `STYLE` is `paper`, or `lowpoly`, which also steps in by itself when a paper picture fails |
+| `routine-basics.js` | Palette, timing and grouping shared by both styles |
+| `routine-paper.js`, `routine-paper-models.js`, `paper/*.js` | The paper cutouts: shared parts, which picture each step uses, and one picture with its short animation per file; design rules in [`ROUTINE_ART.md`](ROUTINE_ART.md) |
+| `routine-lowpoly.js` | The backup style: facets the clay models below. Only downloaded when needed |
+| `pictures/*.js` | One clay model per file, for the backup style |
+| `routine-kit.js` | Shared parts for the clay models: finishes, faces, bows, stars |
+| `routine-clay.js` | Melts simple forms into smooth toy shapes for the clay models |
 | `../vendor/three-0.184.0/` | Unmodified three.js build from npm (MIT), served by the hub and cached by the browser |
 | `scenes.js` | Original castle and princess drawings used by `themes.js` |
 | `themes.js` | Hourly storybook themes for `TODO_PRINCESS_OWNER`; original art, or your own `config/logos/princess-<id>.png` |

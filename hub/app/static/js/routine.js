@@ -66,14 +66,15 @@ function paint(root) {
 /** Swap each emoji for its 3D picture. The 3D library is only fetched the first time the chart is opened. */
 async function load3d(root) {
   const mine = builds;
-  const { createStage } = await import("./routine3d.js");
+  const [{ createStage }, { loadArt }] = await Promise.all([import("./routine3d.js"), import("./routine-models.js")]);
+  const art = await loadArt();
   if (mine !== builds) return; // the other routine was opened meanwhile, and loads its own
-  const next = createStage();
-  root.querySelectorAll(".routine-art").forEach((art) => {
-    if (!next.has(art.dataset.step)) return;
+  const next = createStage(art);
+  root.querySelectorAll(".routine-art").forEach((frame) => {
+    if (!next.has(frame.dataset.step)) return;
     const canvas = make("canvas", "routine-canvas");
-    art.append(canvas);
-    next.add(art.dataset.step, canvas, () => art.classList.add("has-3d"));
+    frame.append(canvas);
+    next.add(frame.dataset.step, canvas, () => frame.classList.add("has-3d"));
   });
   stage = next;
   onPage().forEach((r) => r.steps.forEach((s) => stage.setDone(s.id, s.done)));
