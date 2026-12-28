@@ -147,7 +147,7 @@ class TestRoutineFrontend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             shutil.copytree(static / "vendor", Path(td) / "vendor")
             (Path(td) / "js").mkdir()
-            for name in ("routine3d.js", "routine-models.js", "routine-bake.js"):
+            for name in ("routine3d.js", "routine-models.js", "routine-clay.js", "routine-bake.js"):
                 shutil.copy(static / "js" / name, Path(td) / "js")
             (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
             (Path(td) / "harness.js").write_text(_STAGE_HARNESS, encoding="utf-8")

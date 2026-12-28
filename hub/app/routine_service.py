@@ -8,21 +8,25 @@ from zoneinfo import ZoneInfo
 from .config import Settings
 from .db import HubDatabase
 
-# (step id, label, emoji); the part of the id after "m-"/"b-" picks the 3D model in static/js/routine-models.js,
+# (step id, label, emoji); the part of the id after "m-"/"b-" picks the 3D model in static/js/routine-models.js
+# (unless the full id has its own there),
 # and the emoji shows until that loads or where 3D is not available
 ROUTINES = (
     ("morning", "☀️ Morning", (
         ("m-potty", "Use the potty", "🚽"),
         ("m-teeth", "Brush teeth", "🪥"),
-        ("m-face", "Wash face", "🧼"),
+        ("m-hair", "Comb hair", "🪮"),
         ("m-dressed", "Get dressed", "👗"),
         ("m-breakfast", "Eat breakfast", "🥣"),
+        ("m-milk", "Drink milk", "🥛"),
+        ("m-sunscreen", "Put on sunscreen", "🧴"),
         ("m-shoes", "Put on shoes", "👟"),
     )),
     ("bedtime", "🌙 Bedtime", (
         ("b-toys", "Tidy toys", "🧸"),
         ("b-bath", "Bath time", "🛁"),
         ("b-pajamas", "Put on pajamas", "👚🌙"),
+        ("b-milk", "Drink milk", "🥛"),
         ("b-teeth", "Brush teeth", "🪥"),
         ("b-potty", "Use the potty", "🚽"),
         ("b-story", "Story time", "📖"),

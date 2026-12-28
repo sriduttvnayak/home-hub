@@ -6,7 +6,7 @@ import { MODELS, THREE, star } from "./routine-models.js";
 const SHOW_MS = 2800;
 const FRAME_MS = 1000 / 30 - 2; // 30 a second is smooth enough here and halves the work on a 60 or 120 Hz iPad
 const MAX_PX = 1200; // a canvas without its stylesheet would otherwise grow with every resize
-const kindOf = (stepId) => stepId.slice(stepId.indexOf("-") + 1);
+const kindOf = (stepId) => (stepId in MODELS ? stepId : stepId.slice(stepId.indexOf("-") + 1));
 
 /** Soft studio light for the shiny parts to reflect: a pale room with a few glowing panels. */
 function studioReflections(renderer) {
@@ -30,45 +30,48 @@ function studioReflections(renderer) {
 function studioRenderer() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.toneMapping = THREE.NeutralToneMapping; // keeps toy colors rich
-  renderer.toneMappingExposure = 1.16;
+  renderer.toneMappingExposure = 1.24;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   return renderer;
 }
 
-/** The round stand every model sits on. */
-function buildStand() {
-  const disc = (r, h, y, color, look) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.03, h, 64), new THREE.MeshStandardMaterial({ color, roughness: 0.4, ...look }));
-    m.position.y = y;
-    m.receiveShadow = true;
-    return m;
-  };
-  const stand = new THREE.Group();
-  stand.add(disc(1.2, 0.09, -0.045, "#fff1dc"), disc(1.24, 0.035, -0.105, "#f7c04a", { metalness: 0.75, roughness: 0.22 }), disc(1.3, 0.1, -0.17, "#f49ac1"));
-  return stand;
+/** The floor: invisible except for the model's cast shadow and a soft dark patch right under it. */
+function buildFloor() {
+  const N = 64, pixels = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) {
+    const r = Math.hypot((i % N) - N / 2 + 0.5, Math.floor(i / N) - N / 2 + 0.5) / (N / 2);
+    pixels.set([42, 16, 52, 120 * Math.max(0, 1 - r) ** 1.6], i * 4);
+  }
+  const map = new THREE.DataTexture(pixels, N, N);
+  map.magFilter = THREE.LinearFilter;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.4), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
+  const cast = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), new THREE.ShadowMaterial({ color: "#2a1034", opacity: 0.2, depthWrite: false }));
+  cast.receiveShadow = true;
+  cast.position.z = 0.002;
+  const floor = new THREE.Group();
+  floor.add(patch, cast);
+  floor.rotation.x = -Math.PI / 2;
+  return floor;
 }
 
 function buildScene() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 30);
   const key = new THREE.DirectionalLight("#fff1da", 3.7), rim = new THREE.DirectionalLight("#b9c8ff", 1.2);
-  key.position.set(-4, 5.4, 3);
+  key.position.set(-2.6, 6.4, 3.4);
   rim.position.set(5, 3, -3);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, { left: -2.1, right: 2.1, top: 2.1, bottom: -2.1, near: 1, far: 13 });
   key.shadow.normalBias = 0.025;
-  key.shadow.radius = 3.5;
-  const stand = buildStand();
-  const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(1.5, 48), new THREE.MeshBasicMaterial({ color: "#1b1030", transparent: true, opacity: 0.22 }));
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.set(0.1, -0.23, 0);
-  stand.add(shadow);
-  const party = [...Array(10)].map((_, i) => star(0.15, ["#ffe066", "#ff8fc0", "#7dd3fc"][i % 3]));
-  scene.add(new THREE.HemisphereLight("#ffffff", "#a994c9", 0.45), key, rim, stand, ...party);
-  return { scene, camera, party, stand };
+  key.shadow.radius = 6;
+  const floor = buildFloor();
+  const party = [...Array(10)].map((_, i) => star(0.17, ["#ffe066", "#ff8fc0", "#7dd3fc"][i % 3]));
+  scene.add(new THREE.HemisphereLight("#ffffff", "#a994c9", 0.45), key, rim, floor, ...party);
+  return { scene, camera, party, floor };
 }
 
 function throwStars(party, p) {
@@ -77,22 +80,35 @@ function throwStars(party, p) {
     const a = (i / party.length) * Math.PI * 2;
     s.visible = q > 0 && q < 1;
     s.position.set(Math.cos(a) * 1.7 * Math.sqrt(q), Math.sin(a) * 1.2 * Math.sqrt(q) - 0.5 * q * q, 0.9);
-    s.scale.setScalar(Math.max(0.001, 1 - q));
+    s.scale.setScalar(Math.max(0.001, 0.17 * (1 - q)));
     s.rotation.z = q * 5 + i;
   });
 }
 
-/** Note where a model's lowest point rests, so the stand can meet it, and the middle of the finished picture. */
+/** A sense of weight: the model crouches before its show and lands with a small, fading wobble. */
+function squash(p) {
+  if (p <= 0 || p >= 1) return 0;
+  if (p < 0.12) return -0.07 * Math.sin((p / 0.12) * Math.PI);
+  if (p < 0.8) return 0;
+  const q = (p - 0.8) / 0.2;
+  return -0.08 * Math.sin(q * Math.PI * 3) * (1 - q) ** 1.5;
+}
+
+/** Note where a model's lowest point rests, so the floor can meet it, the middle of the finished picture, and how close
+    the camera can come. */
 function place(model) {
   model.tick(0);
   const { min, max } = new THREE.Box3().setFromObject(model.group);
-  return Object.assign(model, { floor: min.y, middle: (min.y - 0.3 + max.y) / 2 });
+  const lean = 0.34 * Math.max(0, max.z); // seen from above, whatever sticks out in front also hangs lower
+  const holder = new THREE.Group();
+  holder.add(model.group);
+  return Object.assign(model, { holder, floor: min.y, middle: (min.y - lean + max.y) / 2, tall: max.y - min.y + lean, wide: 2 * Math.max(max.x, -min.x) });
 }
 
 /** `makeRenderer` is replaceable so tests can run without a GPU. */
 function createStage(makeRenderer = studioRenderer) {
   const renderer = makeRenderer(); // throws where WebGL is missing; the caller keeps the emoji
-  const { scene, camera, party, stand } = buildScene();
+  const { scene, camera, party, floor } = buildScene();
   if (renderer.isWebGLRenderer) {
     const light = () => { scene.environment = studioReflections(renderer); };
     scene.environmentIntensity = 0.62;
@@ -113,19 +129,25 @@ function createStage(makeRenderer = studioRenderer) {
       size = `${w}x${h}`;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      eye.set(0, 2.15, 7.1).multiplyScalar(Math.max(1, 1.2 / camera.aspect)); // step back on narrow cards
       camera.updateProjectionMatrix();
     }
     const kind = kindOf(id);
     const model = models[kind] || (models[kind] = place(bake(MODELS[kind]())));
     model.tick(p);
-    stand.position.y = model.floor;
+    floor.position.y = model.floor - 0.01;
+    const s = squash(p);
+    model.holder.scale.set(1 - s / 2, 1 + s, 1 - s / 2);
+    model.holder.position.y = -s * model.floor;
+    // Fill the card at rest, and ease back during a show to leave room for the jumps
+    const near = Math.max((model.tall + 0.42) / 2.96, (model.wide + 0.4) / (2.96 * camera.aspect));
+    const far = Math.max(near, 1.12, 1.2 / camera.aspect);
+    eye.set(0, 2, 6.1).multiplyScalar(near + (far - near) * Math.min(1, Math.sin(Math.PI * p) * 1.5));
     camera.position.set(eye.x, eye.y + model.middle, eye.z);
     camera.lookAt(0, model.middle, 0);
     throwStars(party, celebrate ? p : 0);
-    scene.add(model.group);
+    scene.add(model.holder);
     renderer.render(scene, camera);
-    scene.remove(model.group);
+    scene.remove(model.holder);
     const pen = canvas.getContext("2d");
     pen.clearRect(0, 0, w, h);
     pen.drawImage(renderer.domElement, 0, 0);

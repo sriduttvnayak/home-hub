@@ -58,6 +58,20 @@
   gap: 12px;
 }
 
+.is-long .routine-cards {
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+}
+
+.is-long .routine-card {
+  gap: 2px;
+  padding: 4px 10px 6px;
+}
+
+/* An odd number of steps: the last card fills the gap */
+.is-long .routine-card:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
+
 .routine-card {
   position: relative;
   display: flex;
@@ -150,6 +164,10 @@
   }
   .routine-cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .is-long .routine-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: repeat(2, minmax(0, 1fr));
   }
 }

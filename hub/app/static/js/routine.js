@@ -18,7 +18,7 @@ function paint(root) {
     const panel = root.children[r];
     const done = routine.steps.filter((s) => s.done).length;
     const all = done === routine.steps.length;
-    panel.className = `routine-panel routine-${routine.id} ${all ? "is-complete" : ""}`;
+    panel.className = `routine-panel routine-${routine.id} ${routine.steps.length > 6 ? "is-long" : ""} ${all ? "is-complete" : ""}`;
     panel.querySelector(".routine-stars").textContent = all ? "All done! 🎉" : "★".repeat(done) + "☆".repeat(routine.steps.length - done);
     routine.steps.forEach((step, i) => {
       const card = panel.querySelector(".routine-cards").children[i];
