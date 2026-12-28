@@ -1,0 +1,3 @@
+# Keeps the minified three.js build out of ripgrep-based searches, which most coding agents use.
+# To search it on purpose: rg --no-ignore <text> hub/app/static/vendor
+vendor/
