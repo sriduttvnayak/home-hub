@@ -35,14 +35,23 @@ function ensureWindyMap(forceReload = false) {
   if (!iframe) return;
   const isStale = Date.now() - state.windyLoadedAt >= WINDY_REFRESH_MS;
   if (state.windyLoaded && !forceReload && !isStale) return;
-  const lat = (state.weather && state.weather.lat) || 37.7749;
-  const lon = (state.weather && state.weather.lon) || -122.4194;
+  const lat = Number((state.weather && state.weather.lat) || 37.7749);
+  const lon = Number((state.weather && state.weather.lon) || -122.4194);
+  const zoom = 11;
+  // Offset the map center slightly NW so the home marker/wind label (detailLat/detailLon)
+  // sits in quadrant 4 (bottom-right), clear of the top-center Windy.com logo (cross-origin iframe).
+  const w = iframe.clientWidth || 640;
+  const h = iframe.clientHeight || 320;
+  const degPerPxLon = 360 / (256 * Math.pow(2, zoom));
+  const degPerPxLat = degPerPxLon * Math.cos((lat * Math.PI) / 180);
+  const mapLat = (lat + h * 0.20 * degPerPxLat).toFixed(4);
+  const mapLon = (lon - w * 0.18 * degPerPxLon).toFixed(4);
   const overlay = state.windyOverlay || "wind";
   const playParam = state.windyPlaying ? "&play=1" : "";
   // product=hrrr is NOAA's 3km US model (~36-48h horizon instead of ECMWF's 10-day timeline)
   iframe.src =
-    `https://embed.windy.com/embed2.html?lat=${lat}&lon=${lon}&detailLat=${lat}&detailLon=${lon}` +
-    `&zoom=11&level=surface&overlay=${overlay}&product=hrrr&menu=&message=true&marker=true` +
+    `https://embed.windy.com/embed2.html?lat=${mapLat}&lon=${mapLon}&detailLat=${lat}&detailLon=${lon}` +
+    `&zoom=${zoom}&level=surface&overlay=${overlay}&product=hrrr&menu=&message=true&marker=true` +
     `&calendar=now&pressure=&type=map&location=coordinates&detail=&metricWind=mph&metricTemp=%C2%B0F&radarRange=-1${playParam}`;
   state.windyLoaded = true;
   state.windyLoadedAt = Date.now();
