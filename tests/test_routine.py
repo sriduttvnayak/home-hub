@@ -96,7 +96,8 @@ console.log(JSON.stringify(out));
 
 _STAGE_HARNESS = """
 const { createStage } = await import("./js/routine3d.js");
-const { MODELS, THREE } = await import("./js/routine-models.js");
+const { MODELS } = await import("./js/routine-models.js");
+const { THREE } = await import("./js/routine-kit.js");
 const { bake } = await import("./js/routine-bake.js");
 const ids = JSON.parse(process.argv[2]), out = {};
 let queue = [], renders = 0, now = 0;
@@ -146,9 +147,7 @@ class TestRoutineFrontend(unittest.TestCase):
         static = HUB_DIR / "app/static"
         with tempfile.TemporaryDirectory() as td:
             shutil.copytree(static / "vendor", Path(td) / "vendor")
-            (Path(td) / "js").mkdir()
-            for name in ("routine3d.js", "routine-models.js", "routine-clay.js", "routine-bake.js"):
-                shutil.copy(static / "js" / name, Path(td) / "js")
+            shutil.copytree(static / "js", Path(td) / "js")
             (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
             (Path(td) / "harness.js").write_text(_STAGE_HARNESS, encoding="utf-8")
             res = subprocess.run(["node", "harness.js", json.dumps(sorted(STEP_IDS))], cwd=td, capture_output=True, text=True, timeout=30)

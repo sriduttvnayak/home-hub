@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- Contact sheet of the routine pictures, served by preview.py at /pictures. One row per step, one column per moment. -->
+<meta charset="utf-8">
+<title>Routine pictures</title>
+<style>
+  body { margin: 0; padding: 8px; background: #111; color: #fff; font: 14px system-ui; }
+  #sheet { display: grid; gap: 6px; }
+  .cell { position: relative; height: 170px; border-radius: 14px; }
+  .m { background: #8a5548; }
+  .b { background: #3a3a72; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .cell span { position: absolute; left: 8px; bottom: 4px; opacity: 0.7; }
+</style>
+<div id="sheet"></div>
+<p id="cost">Drawing…</p>
+<script type="module">
+  // Drive the animation clock by hand, so every picture is caught at exactly the moment asked for
+  let queue = [], now = 1000;
+  window.requestAnimationFrame = (f) => queue.push(f);
+  window.cancelAnimationFrame = () => { queue = []; };
+  const tick = () => { const all = queue; queue = []; all.forEach((f) => f(now)); };
+
+  const { createStage } = await import("/static/js/routine3d.js");
+  const ask = new URLSearchParams(location.search), list = (k, d) => (ask.get(k) || d).split(",");
+  const every = (await (await fetch("/api/routine")).json()).routines.flatMap((r) => r.steps.map((s) => s.id));
+  const ids = list("ids", every.join()), at = list("at", "0,0.4").map(Number);
+  const sheet = document.getElementById("sheet"), stage = createStage(), builds = [], draws = [];
+  const across = ids.length > 4 && at.length < 4 ? 2 : 1; // two steps side by side keeps a long sheet on one screen
+  sheet.style.gridTemplateColumns = `repeat(${at.length * across}, 1fr)`;
+  const SHOW_MS = 2800; // as in routine3d.js
+
+  for (const id of ids) for (const p of at) {
+    const cell = document.createElement("div"), canvas = document.createElement("canvas"), label = document.createElement("span");
+    cell.className = `cell ${id[0]}`;
+    label.textContent = `${id} ${Math.round(p * 100)}%`;
+    cell.append(canvas, label);
+    sheet.append(cell);
+    stage.add(id, canvas);
+    const a = performance.now();
+    stage.resize();
+    while (queue.length) { tick(); now += 40; }
+    if (p === at[0]) builds.push([Math.round(performance.now() - a), id]);
+    if (p > 0) {
+      stage.play(id);
+      tick();
+      now += SHOW_MS * p;
+      const b = performance.now();
+      tick();
+      canvas.getContext("2d").getImageData(0, 0, 1, 1); // waits for the drawing to really finish
+      draws.push(performance.now() - b);
+      stage.stop();
+      now += SHOW_MS;
+    }
+    stage.add(id, document.createElement("canvas")); // let go of this cell, or the next resize() redraws it at rest
+  }
+  builds.sort((x, y) => y[0] - x[0]);
+  const mean = draws.reduce((s, d) => s + d, 0) / (draws.length || 1);
+  document.getElementById("cost").textContent = `Ready. Slowest to build: ${builds[0][1]} ${builds[0][0]} ms. Drawing: ${mean.toFixed(1)} ms per picture.`;
+</script>

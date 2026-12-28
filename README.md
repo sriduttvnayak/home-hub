@@ -50,6 +50,9 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
    ```
 4. **Run tests (125 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
    ```bash
+   # On a Mac without Docker (first run installs the packages into .venv)
+   ./scripts/test-mac.sh
+
    # Fast randomized check (defaults to 30/125 tests)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py

@@ -13,10 +13,12 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Wyze plug controls, Pond state + inline SVG charts |
 | `todo.js` | Family to-do quadrant; standalone, shared by the Today view and the phone page `todo.html` (`/todo`) |
 | `routine.js` | Tap-to-finish routine chart on the personal page; loads the 3D pictures when first opened, emoji from `routine_service.py` until then |
-| `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step |
+| `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step; shadows, reflections and camera |
 | `routine-bake.js` | Fuses the still parts of each model so it draws in about a third of the calls |
-| `routine-models.js` | The 3D models and their short animations, one per step (`three.js`); shadows, studio reflections and the camera are in `routine3d.js` |
-| `routine-clay.js` | Melts simple forms into smooth toy shapes for `routine-models.js`; design rules in [`ROUTINE_ART.md`](ROUTINE_ART.md) |
+| `routine-models.js` | Which picture each step uses |
+| `pictures/*.js` | One 3D picture and its short animation per file; design rules in [`ROUTINE_ART.md`](ROUTINE_ART.md) |
+| `routine-kit.js` | Shared parts for the pictures: palette, finishes, faces, bows, stars, timing |
+| `routine-clay.js` | Melts simple forms into smooth toy shapes for the pictures |
 | `../vendor/three-0.184.0/` | Unmodified three.js build from npm (MIT), served by the hub and cached by the browser |
 | `scenes.js` | Original castle and princess drawings used by `themes.js` |
 | `themes.js` | Hourly storybook themes for `TODO_PRINCESS_OWNER`; original art, or your own `config/logos/princess-<id>.png` |

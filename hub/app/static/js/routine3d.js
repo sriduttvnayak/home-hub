@@ -1,7 +1,8 @@
 /* Draws the routine chart's 3D pictures. One hidden WebGL canvas renders every card's model and copies it onto the
    card, and frames are only drawn while a short show is playing, so a still chart costs no GPU time. */
 import { bake } from "./routine-bake.js";
-import { MODELS, THREE, star } from "./routine-models.js";
+import { THREE, star } from "./routine-kit.js";
+import { MODELS } from "./routine-models.js";
 
 const SHOW_MS = 2800;
 const FRAME_MS = 1000 / 30 - 2; // 30 a second is smooth enough here and halves the work on a 60 or 120 Hz iPad

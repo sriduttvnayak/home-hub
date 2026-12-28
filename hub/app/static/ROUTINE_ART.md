@@ -12,7 +12,7 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 2. **Read it by its outline.** It should be recognizable as a plain silhouette at card size (about 270 × 170 px). Exaggerate the telling part, such as the tooth's roots or the shoe's toe cap.
 3. **Smooth and chunky.** Shapes melt into each other like clay. No hard edges, visible seams, wires or thin straps. Trim thinner than about 0.04 units turns to noise.
 4. **Few, bold details.** Three big ones beat ten small ones. Leave out stitching, texture and lettering.
-5. **Clean toy colors.** Use the shared palette `C` in `routine-models.js`: one main color, white or cream, and one accent. Yellow is the usual accent (stars, bows). It must stand out on both the orange morning and the blue bedtime panel.
+5. **Clean toy colors.** Use the shared palette `C` in `js/routine-kit.js`: one main color, white or cream, and one accent. Yellow is the usual accent (stars, bows). It must stand out on both the orange morning and the blue bedtime panel.
 6. **Two finishes only.** Soft shine for most things; `matte` for fur, towels, paper and foam.
 7. **Faces are optional and always the same.** Use `face()`: glossy eyes, rosy cheeks, small smile. Never sad, scared or scolding. The one exception is the sunscreen sun: it's what the chore protects from, so it may be cartoon-grumpy, never scary. Best on the thing being cared for; skip it on clothes, the potty and furniture.
 8. **No stand and no background.** The stage adds a soft floor shadow, the light and the camera. A model never brings its own.
@@ -38,11 +38,12 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 ## Adding a picture
 
 1. Add the step in `hub/app/routine_service.py`. The part of its id after `m-` or `b-` picks the model, so both routines can share one. To give one step its own version, add its full id to `MODELS`, like `b-milk`.
-2. Write a maker in `routine-models.js` that returns `{ group, tick(p) }`, and add it to `MODELS`.
+2. Write a maker in its own file, `js/pictures/<step>.js`, that returns `{ group, tick(p) }`, and add it to `MODELS` in `js/routine-models.js`.
 3. Build it from `clay([...forms], color, { k, cut, detail })`. `k` is how far shapes melt together; `cut` carves out. Reuse `star`, `bow`, `face` and `bubbles`.
 4. Keep it centered, 1.4–2.6 units tall and under 3.3 wide at rest. The tests reject anything outside 1–3 tall or 4 wide.
 5. Keep the step's emoji: it shows while the picture builds and on devices without 3D.
-6. Run `tests/test_routine.py` with Node installed, or the picture checks are skipped.
+6. Look at it with `scripts/preview.py`: `/pictures?ids=m-<step>&at=0,0.2,0.4,0.7`.
+7. Run `./scripts/test-mac.sh test_routine` with Node installed, or the picture checks are skipped.
 
 ## Before calling it done
 

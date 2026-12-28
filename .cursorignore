@@ -6,6 +6,7 @@ config/commute.yaml
 config/stocks.yaml
 config/logos/
 docs/screenshots/
+hub/app/static/vendor/
 **/__pycache__/
 *.pyc
 .venv/
