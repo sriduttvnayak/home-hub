@@ -3,6 +3,7 @@
   position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
   flex: 1;
   min-height: 0;
@@ -79,12 +80,18 @@
   flex: 1;
   min-height: 0;
   width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
 }
 
-.routine-art svg {
-  display: block;
-  width: 100%;
-  height: 100%;
+.routine-emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 84px; /* for browsers without container units */
+  font-size: min(88cqh, 42cqw);
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .routine-label {

@@ -8,23 +8,23 @@ from zoneinfo import ZoneInfo
 from .config import Settings
 from .db import HubDatabase
 
-# (step id, label, picture in static/js/routine-art.js)
+# (step id, label, emoji); each device draws the emoji in its own style, so Apple devices show Apple's
 ROUTINES = (
-    ("morning", "Morning", (
-        ("m-potty", "Use the potty", "potty"),
-        ("m-teeth", "Brush teeth", "teeth"),
-        ("m-face", "Wash face", "face"),
-        ("m-dressed", "Get dressed", "dressed"),
-        ("m-breakfast", "Eat breakfast", "breakfast"),
-        ("m-shoes", "Put on shoes", "shoes"),
+    ("morning", "☀️ Morning", (
+        ("m-potty", "Use the potty", "🚽"),
+        ("m-teeth", "Brush teeth", "🪥"),
+        ("m-face", "Wash face", "🧼"),
+        ("m-dressed", "Get dressed", "👗"),
+        ("m-breakfast", "Eat breakfast", "🥣"),
+        ("m-shoes", "Put on shoes", "👟"),
     )),
-    ("bedtime", "Bedtime", (
-        ("b-toys", "Tidy toys", "toys"),
-        ("b-bath", "Bath time", "bath"),
-        ("b-pajamas", "Put on pajamas", "pajamas"),
-        ("b-teeth", "Brush teeth", "teeth"),
-        ("b-potty", "Use the potty", "potty"),
-        ("b-story", "Story time", "story"),
+    ("bedtime", "🌙 Bedtime", (
+        ("b-toys", "Tidy toys", "🧸"),
+        ("b-bath", "Bath time", "🛁"),
+        ("b-pajamas", "Put on pajamas", "👚🌙"),
+        ("b-teeth", "Brush teeth", "🪥"),
+        ("b-potty", "Use the potty", "🚽"),
+        ("b-story", "Story time", "📖"),
     )),
 )
 STEP_IDS = {step[0] for _, _, steps in ROUTINES for step in steps}
@@ -49,7 +49,7 @@ class RoutineService:
         return {
             "routines": [
                 {"id": rid, "title": title, "steps": [
-                    {"id": sid, "label": label, "art": art, "done": sid in done} for sid, label, art in steps
+                    {"id": sid, "label": label, "emoji": emoji, "done": sid in done} for sid, label, emoji in steps
                 ]}
                 for rid, title, steps in ROUTINES
             ]

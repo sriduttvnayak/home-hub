@@ -1,5 +1,4 @@
 /* Picture routine chart for a young child: tap a card when it is done, tap again to undo. */
-import { ROUTINE_ART } from "./routine-art.js";
 
 const DOUBLE_TAP_MS = 700; // small fingers often tap twice; the second tap must not undo the first
 let shown = null;
@@ -57,8 +56,9 @@ function build(root) {
     cards.append(...routine.steps.map((step) => {
       const card = make("button");
       const art = make("span", "routine-art");
-      art.innerHTML = ROUTINE_ART[step.art] || "";
-      card.append(art, make("span", "routine-label", step.label), make("span", "routine-star", "★"));
+      art.setAttribute("aria-hidden", "true"); // the label already says it
+      art.append(make("span", "routine-emoji", step.emoji));
+      card.append(art, make("span", "routine-label", step.label), make("span", "routine-star", "⭐️"));
       card.addEventListener("click", () => toggle(root, step));
       return card;
     }));
@@ -70,7 +70,7 @@ function build(root) {
 
 function renderRoutine(root, data) {
   if (!root || !data || !data.routines) return;
-  const layout = (d) => JSON.stringify(d.routines.map((r) => [r.id, r.title, r.steps.map((s) => [s.id, s.label, s.art])]));
+  const layout = (d) => JSON.stringify(d.routines.map((r) => [r.id, r.title, r.steps.map((s) => [s.id, s.label, s.emoji])]));
   if (!shown || layout(shown) !== layout(data)) {
     shown = data;
     build(root);

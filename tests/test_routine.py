@@ -36,9 +36,8 @@ class TestRoutineService(RoutineCase):
     def test_every_step_is_unique_and_has_a_picture(self) -> None:
         steps = [s for _, _, group in ROUTINES for s in group]
         self.assertEqual(len(STEP_IDS), len(steps))
-        art = (HUB_DIR / "app/static/js/routine-art.js").read_text(encoding="utf-8")
-        for _, _, picture in steps:
-            self.assertIn(f"  {picture}: pic(", art)
+        for _, label, emoji in steps:
+            self.assertTrue(label and emoji and not emoji.isascii(), label)
 
     def test_steps_toggle_and_survive_restart(self) -> None:
         self.assertTrue(self.svc.set_done("m-teeth", True))
@@ -73,7 +72,7 @@ class TestRoutineApi(RoutineCase):
 _HARNESS = _DOM + """
 const { renderRoutine } = await import("./routine.js");
 let now = 1000000; Date.now = () => now;
-const data = (...done) => ({ routines: [{ id: "morning", title: "Morning", steps: ["a", "b"].map((id) => ({ id, label: id, art: "teeth", done: done.includes(id) })) }] });
+const data = (...done) => ({ routines: [{ id: "morning", title: "Morning", steps: ["a", "b"].map((id) => ({ id, label: id, emoji: "🪥", done: done.includes(id) })) }] });
 const calls = []; let ok = true;
 globalThis.fetch = async (url, o) => { calls.push([o.method, url, o.body]); return { ok }; };
 const root = new El("div"), out = {};
@@ -81,6 +80,7 @@ renderRoutine(root, data());
 const cards = root.querySelector(".routine-cards").children;
 const look = () => [cards.map((c) => c.className.includes("is-done")), root.querySelector(".routine-stars").textContent];
 out.start = look();
+out.emoji = root.querySelector(".routine-emoji").textContent;
 await cards[0].on.click(); now += 100; await cards[0].on.click();
 out.doubleTap = [look(), calls.length, calls[0]];
 renderRoutine(root, data("a", "b"));
@@ -98,14 +98,14 @@ class TestRoutineFrontend(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_taps_star_steps_and_failures_are_put_back(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            for name in ("routine.js", "routine-art.js"):
-                shutil.copy(HUB_DIR / "app/static/js" / name, td)
+            shutil.copy(HUB_DIR / "app/static/js/routine.js", td)
             (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
             (Path(td) / "harness.js").write_text(_HARNESS, encoding="utf-8")
             res = subprocess.run(["node", "harness.js"], cwd=td, capture_output=True, text=True, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout), {
             "start": [[False, False], "☆☆"],
+            "emoji": "🪥",
             "doubleTap": [[[True, False], "★☆"], 1, ["PATCH", "/api/routine/a", '{"done":true}']],
             "allDone": [[True, True], "All done! 🎉"],
             "sameCards": True,                    # a live update never swaps a card mid-tap
