@@ -14,7 +14,7 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 4. **Few, bold details.** Three big ones beat ten small ones. Leave out stitching, texture and lettering.
 5. **Clean toy colors.** Use the shared palette `C` in `js/routine-kit.js`: one main color, white or cream, and one accent. Yellow is the usual accent (stars, bows). It must stand out on both the orange morning and the blue bedtime panel.
 6. **Soft clay, not plastic.** The default finish is nearly matte. Use `matte` for fur, towels, paper and foam, and `glossy` for eyes. Only water, glass and bubbles are shinier. `sculpt()` adds shallow hand-pressed dents by itself; don't add fingerprints or other fine marks, which turn to noise at card size.
-7. **Faces are optional and always the same.** Use `face()`: glossy eyes, rosy cheeks, small smile. Never sad, scared or scolding. The one exception is the sunscreen sun: it's what the chore protects from, so it may be cartoon-grumpy, never scary, and it smiles once the step is done. The tooth starts with a cavity and dirt, but still smiles. Best on the thing being cared for; skip it on clothes, the potty and furniture.
+7. **Faces are optional and always the same.** Use `face()`: glossy eyes, rosy cheeks, small smile. Never scared or scolding. Two may start out unhappy, because finishing the step cheers them up: the grumpy sunscreen sun and the sad, dirty tooth. Keep it gentle, never scary. Best on the thing being cared for; skip it on clothes, the potty and furniture.
 8. **No stand and no background.** The stage adds a soft floor shadow, the light and the camera. A model never brings its own.
 9. **Original designs only.** No film or brand characters, logos or recognizable costumes.
 
@@ -31,7 +31,7 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 
 - Nothing is drawn while the chart is still.
 - About 75k triangles and 12 separate parts per model after fusing (`routine-bake.js`). The shoes (96k) and breakfast (17 parts) are over; don't use them as the yardstick.
-- Under about 0.3 s to build on a Mac. Raise `detail` only where an edge looks ragged, usually on thin, wide shapes.
+- Under 0.25 s to build on a Mac, on a freshly opened page (all were under 0.22 s in December 2026). Raise `detail` only where an edge looks ragged, usually on thin, wide shapes.
 - All 12 pictures together stay under 33 ms a frame. They took about 16 ms on a Mac in December 2026; not measured on the iPad.
 - No image files, downloaded models, bloom, blur or other full-screen effects.
 

@@ -69,11 +69,11 @@ const eye = (size = 1) => group([
   ball(0.1, C.ink, { scale: [0.85, 1.15, 0.45], glossy: true }), ball(0.036, C.white, { pos: [0.026, 0.05, 0.036] }), ball(0.018, C.white, { pos: [-0.03, -0.035, 0.038] }),
 ], { scale: size });
 
-/** Bright eyes, rosy cheeks and a smile, each resting on the skin of the melted `forms`. */
-function face(forms, k, size = 1, x0 = 0, y0 = 0) {
+/** Bright eyes, rosy cheeks and a smile (unless the picture brings its own mouth), each resting on the skin of the melted `forms`. */
+function face(forms, k, size = 1, x0 = 0, y0 = 0, smile = true) {
   const put = (thing, x, y, lift) => onto(forms, k, thing, x0 + x * size, y0 + y * size, lift);
   const cheek = (x) => put(ball(0.1, "#ff8fae", { scale: [size, size * 0.68, size * 0.2], matte: true }), x, -0.13, 0.003);
-  return group([put(eye(size), -0.27, 0.04), put(eye(size), 0.27, 0.04), cheek(-0.46), cheek(0.46), put(mesh(smileShape, C.ink, { scale: size }), 0, 0, 0.004)]);
+  return group([put(eye(size), -0.27, 0.04), put(eye(size), 0.27, 0.04), cheek(-0.46), cheek(0.46), ...(smile ? [put(mesh(smileShape, C.ink, { scale: size }), 0, 0, 0.004)] : [])]);
 }
 
 /** Bubbles that swell, drift up and pop during the show; none at rest. */

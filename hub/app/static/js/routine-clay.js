@@ -127,7 +127,7 @@ function sculpt(forms, { k = 0.15, cut = [], soft = 0.06, keep = null, detail = 
   const at = (i, j, l) => i + nx * (j + ny * l);
   const values = new Float32Array(nx * ny * nz);
   // Measure block by block, skipping blocks that are clearly far from the surface
-  const B = 5, half = cell * (B - 1) * 0.87, reach = half * 1.4, all = [forms, cut];
+  const B = 4, half = cell * (B - 1) * 0.87, reach = half * 1.4, all = [forms, cut];
   for (let l = 0; l < nz; l += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
     const mid = (B - 1) / 2, x = origin[0] + (i + mid) * cell, y = origin[1] + (j + mid) * cell, z = origin[2] + (l + mid) * cell;
     const d = field(forms, cut, x, y, z), far = abs(d) > reach, [adds, cuts] = far ? all : nearby(all, x, y, z, half);
@@ -135,14 +135,13 @@ function sculpt(forms, { k = 0.15, cut = [], soft = 0.06, keep = null, detail = 
       values[at(h, m, n)] = far ? d : field(adds, cuts, origin[0] + h * cell, origin[1] + m * cell, origin[2] + n * cell);
     }
   }
-  const ids = new Int32Array(values.length).fill(-1), pos = [], nor = [], index = [], eps = cell * 0.35;
-  const slope = ([adds, cuts], x, y, z) => {
-    const g = [
-      field(adds, cuts, x + eps, y, z) - field(adds, cuts, x - eps, y, z), field(adds, cuts, x, y + eps, z) - field(adds, cuts, x, y - eps, z),
-      field(adds, cuts, x, y, z + eps) - field(adds, cuts, x, y, z - eps),
-    ];
-    const len = hypot(...g) || 1;
-    return [g[0] / len, g[1] / len, g[2] / len, len / (2 * eps)];
+  const ids = new Int32Array(values.length).fill(-1), pos = [], nor = [], index = [], eps = cell * 0.2;
+  /** Which way the surface faces, from four samples around the point. */
+  const facing = (adds, cuts, x, y, z) => {
+    const a = field(adds, cuts, x + eps, y - eps, z - eps), b = field(adds, cuts, x - eps, y - eps, z + eps);
+    const c = field(adds, cuts, x - eps, y + eps, z - eps), d = field(adds, cuts, x + eps, y + eps, z + eps);
+    const gx = a - b - c + d, gy = c - a - b + d, gz = b - a - c + d, len = hypot(gx, gy, gz) || 1;
+    nor.push(gx / len, gy / len, gz / len);
   };
   // One point per grid cell the surface passes through, pulled onto the true surface
   for (let l = 0; l < nz - 1; l++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
@@ -159,13 +158,16 @@ function sculpt(forms, { k = 0.15, cut = [], soft = 0.06, keep = null, detail = 
       const t = a / (a - b);
       x += c[0] + (axis === 0) * t; y += c[1] + (axis === 1) * t; z += c[2] + (axis === 2) * t; n++;
     }
-    let q = [origin[0] + (i + x / n) * cell, origin[1] + (j + y / n) * cell, origin[2] + (l + z / n) * cell];
-    const close = nearby(all, ...q, cell + eps), g = slope(close, ...q), d = max(-cell, min(cell, field(...close, ...q) / max(g[3], 0.3)));
-    q = q.map((w, a) => w - g[a] * d);
+    x = origin[0] + (i + x / n) * cell; y = origin[1] + (j + y / n) * cell; z = origin[2] + (l + z / n) * cell;
+    // Pull it onto the surface along the slope between the cell's corners, which are already measured
+    const [adds, cuts] = nearby(all, x, y, z, cell + eps);
+    const v0 = values[o], v1 = values[o + 1], v2 = values[o + nx], v3 = values[o + nx + 1], v4 = values[o + up], v5 = values[o + up + 1], v6 = values[o + up + nx], v7 = values[o + up + nx + 1];
+    const gx = v1 + v3 + v5 + v7 - v0 - v2 - v4 - v6, gy = v2 + v3 + v6 + v7 - v0 - v1 - v4 - v5, gz = v4 + v5 + v6 + v7 - v0 - v1 - v2 - v3;
+    const len = hypot(gx, gy, gz) || 1, d = max(-cell, min(cell, field(adds, cuts, x, y, z) / max(len / (4 * cell), 0.3))) / len;
+    x -= gx * d; y -= gy * d; z -= gz * d;
     ids[o] = pos.length / 3;
-    const out = slope(close, ...q);
-    pos.push(q[0], q[1], q[2]);
-    nor.push(out[0], out[1], out[2]);
+    pos.push(x, y, z);
+    facing(adds, cuts, x, y, z);
   }
   const quad = (inside, a, b, c, d) => (inside ? index.push(a, b, c, a, c, d) : index.push(a, c, b, a, d, c));
   for (let l = 1; l < nz - 1; l++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {

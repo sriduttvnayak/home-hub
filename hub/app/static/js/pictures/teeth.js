@@ -1,4 +1,4 @@
-import { TAU, C, swell, part, ease, mesh, group, clay, star, onto, face, bubbles, egg, limb, brick } from "../routine-kit.js";
+import { TAU, C, swell, part, ease, mesh, group, clay, star, smileShape, onto, face, bubbles, egg, limb, brick } from "../routine-kit.js";
 
 const { sin, min, max } = Math;
 
@@ -20,7 +20,10 @@ export default function teeth() {
     s.userData.r = r;
     return s;
   });
-  const tooth = group([dull, shiny, face(shape, 0.3, 1.2, 0, 0.14), ...dirt, ...glints], { pos: [-0.36, 0, 0] });
+  const mouth = (y, look) => onto(shape, 0.3, group([mesh(smileShape, C.ink, { scale: 1.2, ...look })]), 0, y, 0.004);
+  const brow = (s) => onto(shape, 0.3, clay([limb([s * -0.09, 0.045, 0], [s * 0.09, -0.045, 0], 0.03, 0.026)], C.ink, { detail: 20 }), s * 0.33, 0.4, 0.015);
+  const happy = mouth(0.14), sad = group([mouth(0.02, { rot: [0, 0, Math.PI], pos: [0, -0.1, 0] }), brow(-1), brow(1)]);
+  const tooth = group([dull, shiny, face(shape, 0.3, 1.2, 0, 0.14, false), happy, sad, ...dirt, ...glints], { pos: [-0.36, 0, 0] });
   const brush = group([
     clay([limb([-0.36, 0, 0], [0.42, 0, 0], 0.15), limb([0.4, 0, 0], [1.3, 0, 0], 0.1, 0.17)], C.pink, { k: 0.12, detail: 60 }),
     clay([brick([0, -0.2, 0], [0.42, 0.15, 0.14], 0.05)], C.sky, { detail: 34 }), clay([brick([0, -0.13, 0], [0.43, 0.09, 0.145], 0.04)], C.white, { detail: 34 }),
@@ -37,7 +40,8 @@ export default function teeth() {
       tooth.rotation.z = scrub * 0.07;
       foam.tick(p);
       shiny.visible = q > 0.5;
-      dull.visible = !shiny.visible;
+      dull.visible = sad.visible = !shiny.visible;
+      happy.visible = shiny.visible;
       dirt.forEach((d, i) => {
         const left = 1 - part(q, 0.2 + i * 0.09, 0.32 + i * 0.09);
         d.visible = left > 0;
