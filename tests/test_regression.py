@@ -587,7 +587,6 @@ class TestStaticAssetsAndLogHygiene(unittest.TestCase):
         js = "\n".join((static_dir / rel).read_text(encoding="utf-8") for rel in js_files)
         self.assertIn("getMoonPhaseInfo", js)
         self.assertIn("renderMoonSvg", js)
-        self.assertIn("buildWeatherBarInterior", js)
         self.assertIn("WxGrad_rain", js)
         self.assertIn("WxGrad_fog", js)
         self.assertIn("TBD · Placeholder", js)

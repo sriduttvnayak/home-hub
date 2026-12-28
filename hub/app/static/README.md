@@ -7,7 +7,7 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | File | Responsibility |
 |---|---|
 | `core.js` | Shared `state`, `$`, formatters (`fmtTimeShort`, `fmtEventTimeHtml`, `escapeHtml`, `weatherSvg`), `tickClock`, `switchTab`, `setOnlineState` |
-| `weather-chart.js` | SVG hourly Temp/UV/Wind chart, procedural bar weather textures, living sky-phase gradient, astronomical moon phase |
+| `weather-chart.js` | SVG hourly Temp/UV/Wind chart, weather-tinted bars, living sky-phase gradient, astronomical moon phase |
 | `around.js` | Windy.com iframe lifecycle (static by default, on-demand Play, unloaded when hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Wyze plug controls, Pond state + inline SVG charts |

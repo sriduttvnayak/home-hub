@@ -21,7 +21,7 @@ HUB_DIR = REPO_ROOT / "hub"
 if str(HUB_DIR) not in sys.path:
     sys.path.insert(0, str(HUB_DIR))
 
-from app import commute_service, main, winix_service
+from app import commute_service, main, weather_service, winix_service
 from app.calendar_service import CalendarService, _parse_ics_bytes
 from app.commute_service import CommuteService
 from app.config import CalendarSource, Settings
@@ -351,6 +351,33 @@ class TestNightWindyMap(unittest.TestCase):
             {"watchlistVisible": True, "watchlistOtherTab": False, "healthAwake": 20,
              "watchlistNight": False, "healthNight": 6, "healthMorning": 1},
         )
+
+
+class TestWeatherGaps(unittest.TestCase):
+    def test_blank_forecast_values_do_not_break_either_city(self) -> None:
+        def handler(req: httpx.Request) -> httpx.Response:
+            if "air-quality" in req.url.host:
+                return httpx.Response(200, json={"current": {"us_aqi": 42}})
+            now = datetime.now(ZoneInfo(req.url.params["timezone"]))
+            return httpx.Response(200, json={
+                "current": {"temperature_2m": 60, "weather_code": None},
+                "hourly": {"time": [(now + timedelta(hours=i)).strftime("%Y-%m-%dT%H:00") for i in range(20)],
+                           "temperature_2m": [None] * 20, "weather_code": [None] * 20},
+                "daily": {"time": ["2026-12-28"], "temperature_2m_max": [None], "temperature_2m_min": [41.6]},
+            })
+
+        with tempfile.TemporaryDirectory() as td, patch.object(
+            weather_service.httpx, "AsyncClient",
+            lambda **k: _RealAsyncClient(transport=httpx.MockTransport(handler)),
+        ):
+            out = asyncio.run(weather_service.WeatherService(
+                Settings(_env_file=None, cache_dir=td, secondary_city_name="London")
+            ).refresh())
+        for city in (out, out["secondary_city"]):
+            self.assertEqual((city["daily"][0]["high"], city["daily"][0]["low"]), (None, 42))
+            self.assertEqual(len(city["hourly_uv_temp"]), 16)
+        self.assertEqual([h["temp"] for h in out["hourly_steps"]], [None] * 5)
+        self.assertEqual(out["aqi"]["category"], "Good")
 
 
 class TestStocksOnlyWhileMarketMoves(unittest.TestCase):

@@ -255,162 +255,6 @@ function renderUvTempChart(points, weatherData, opts = {}) {
     })
     .join("");
 
-  // Helper to build procedural weather texture clipped inside each temperature bar
-  function buildWeatherBarInterior(wxKey, bx, by, bw, bh, idx, precipPct) {
-    const cxBar = bx + bw / 2;
-    let inner = "";
-
-    if (wxKey === "sun") {
-      // Soft diffused sun glow + subtle diagonal sunbeam shafts
-      const sunX = bx + bw * 0.72;
-      const sunY = by + Math.min(11, bh * 0.22);
-      const sunR = Math.max(3.0, Math.min(4.8, bw * 0.20));
-      inner += `
-        <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${(sunR * 2.1).toFixed(1)}" fill="#fef08a" opacity="0.11" />
-        <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${sunR.toFixed(1)}" fill="#fef08a" opacity="0.28" />
-        <polygon points="${(bx + bw * 0.15).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.45).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.05).toFixed(1)},${(by + bh).toFixed(1)} ${(bx - bw * 0.2).toFixed(1)},${(by + bh).toFixed(1)}" fill="#fef9c3" opacity="0.09" />
-        <polygon points="${(bx + bw * 0.58).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.88).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.42).toFixed(1)},${(by + bh).toFixed(1)} ${(bx + bw * 0.16).toFixed(1)},${(by + bh).toFixed(1)}" fill="#fde047" opacity="0.11" />
-        <polygon points="${(bx + bw * 0.92).toFixed(1)},${(by + bh * 0.12).toFixed(1)} ${(bx + bw * 1.15).toFixed(1)},${(by + bh * 0.12).toFixed(1)} ${(bx + bw * 0.76).toFixed(1)},${(by + bh).toFixed(1)} ${(bx + bw * 0.54).toFixed(1)},${(by + bh).toFixed(1)}" fill="#fef08a" opacity="0.07" />
-      `;
-    } else if (wxKey === "clear-night") {
-      // Faint starry night shimmer inside clear nighttime bars
-      const count = Math.max(2, Math.min(5, Math.floor(bh / 16)));
-      for (let s = 0; s < count; s++) {
-        const h1 = Math.sin((idx + 1) * 17.3 + s * 41.7) * 43758.5453;
-        const h2 = Math.sin((idx + 1) * 53.1 + s * 29.3) * 24634.6345;
-        const rx = h1 - Math.floor(h1);
-        const ry = h2 - Math.floor(h2);
-        const sx = bx + 3 + rx * Math.max(2, bw - 6);
-        const sy = by + 5 + ry * Math.max(4, bh - 10);
-        const r = s === 0 ? 1.1 : 0.75;
-        inner += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${r}" fill="#e2e8f0" opacity="${s === 0 ? "0.34" : "0.20"}" />`;
-      }
-      if (bh >= 30) {
-        const spX = bx + bw * 0.68;
-        const spY = by + 8;
-        inner += `<path d="M${spX.toFixed(1)} ${(spY - 2.3).toFixed(1)} L${spX.toFixed(1)} ${(spY + 2.3).toFixed(1)} M${(spX - 2.3).toFixed(1)} ${spY.toFixed(1)} L${(spX + 2.3).toFixed(1)} ${spY.toFixed(1)}" stroke="#bfdbfe" stroke-width="0.8" stroke-linecap="round" opacity="0.28" />`;
-      }
-    } else if (wxKey === "sun-cloud") {
-      // Soft golden sun glow + whisper-light cloud puffs
-      const sunX = bx + bw * 0.72;
-      const sunY = by + Math.min(9, bh * 0.24);
-      const sunR = Math.max(2.6, Math.min(4.0, bw * 0.18));
-      inner += `
-        <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${(sunR * 1.8).toFixed(1)}" fill="#fde047" opacity="0.11" />
-        <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${sunR.toFixed(1)}" fill="#fef08a" opacity="0.26" />
-        <polygon points="${(bx + bw * 0.45).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.82).toFixed(1)},${by.toFixed(1)} ${(bx + bw * 0.30).toFixed(1)},${(by + bh * 0.65).toFixed(1)} ${(bx + bw * 0.02).toFixed(1)},${(by + bh * 0.65).toFixed(1)}" fill="#fef08a" opacity="0.08" />
-      `;
-      const puffs = bh >= 48 ? 2 : 1;
-      for (let c = 0; c < puffs; c++) {
-        const cyP = by + Math.max(12, bh * (c === 0 ? 0.42 : 0.74));
-        const xOff = c % 2 === 0 ? -bw * 0.12 : bw * 0.14;
-        const r1 = bw * 0.34;
-        const r2 = bw * 0.26;
-        inner += `
-          <g fill="#f1f5f9" opacity="${c === 0 ? "0.18" : "0.11"}">
-            <circle cx="${(cxBar + xOff - r2 * 0.85).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${r2.toFixed(1)}" />
-            <circle cx="${(cxBar + xOff).toFixed(1)}" cy="${(cyP - 1.5).toFixed(1)}" r="${r1.toFixed(1)}" />
-            <circle cx="${(cxBar + xOff + r2 * 0.9).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${(r2 * 0.92).toFixed(1)}" />
-          </g>
-        `;
-      }
-    } else if (wxKey === "night-cloud") {
-      // Faint star peek + soft cool moonlit cloud puffs
-      inner += `<circle cx="${(bx + bw * 0.74).toFixed(1)}" cy="${(by + 6).toFixed(1)}" r="0.95" fill="#e2e8f0" opacity="0.26" />`;
-      const puffs = bh >= 46 ? 2 : 1;
-      for (let c = 0; c < puffs; c++) {
-        const cyP = by + Math.max(12, bh * (c === 0 ? 0.44 : 0.76));
-        const xOff = c % 2 === 0 ? -bw * 0.1 : bw * 0.14;
-        const r1 = bw * 0.34;
-        const r2 = bw * 0.25;
-        inner += `
-          <g fill="#cbd5e1" opacity="${c === 0 ? "0.15" : "0.09"}">
-            <circle cx="${(cxBar + xOff - r2 * 0.85).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${r2.toFixed(1)}" />
-            <circle cx="${(cxBar + xOff).toFixed(1)}" cy="${(cyP - 1.2).toFixed(1)}" r="${r1.toFixed(1)}" />
-            <circle cx="${(cxBar + xOff + r2 * 0.9).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${(r2 * 0.9).toFixed(1)}" />
-          </g>
-        `;
-      }
-    } else if (wxKey === "cloud") {
-      // Soft layered overcast cloud puffs
-      const layers = Math.max(2, Math.min(4, Math.floor(bh / 22) + 1));
-      for (let c = 0; c < layers; c++) {
-        const frac = (c + 0.55) / (layers + 0.25);
-        const cyP = by + frac * bh;
-        const xOff = (c % 2 === 0 ? -1 : 1) * bw * 0.16;
-        const r1 = bw * 0.38;
-        const r2 = bw * 0.29;
-        const op = (0.19 - c * 0.03).toFixed(2);
-        inner += `
-          <g fill="#e2e8f0" opacity="${op}">
-            <circle cx="${(cxBar + xOff - r2 * 0.9).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${r2.toFixed(1)}" />
-            <circle cx="${(cxBar + xOff).toFixed(1)}" cy="${(cyP - 1.8).toFixed(1)}" r="${r1.toFixed(1)}" />
-            <circle cx="${(cxBar + xOff + r2 * 0.95).toFixed(1)}" cy="${(cyP + 1.5).toFixed(1)}" r="${(r2 * 0.92).toFixed(1)}" />
-          </g>
-        `;
-      }
-    } else if (wxKey === "fog") {
-      // Delicate horizontal drifting misty fog ribbons
-      const bands = Math.max(3, Math.min(6, Math.floor(bh / 13)));
-      const stepY = bh / (bands + 0.6);
-      for (let f = 0; f < bands; f++) {
-        const fy = by + stepY * (f + 0.55);
-        const shift = (f % 2 === 0 ? -2 : 2.5);
-        const segW = bw * (f % 3 === 0 ? 0.92 : 0.76);
-        const fx = bx + (bw - segW) / 2 + shift;
-        const op = (0.22 - (f / bands) * 0.10).toFixed(2);
-        const thick = f % 2 === 0 ? 2.2 : 1.5;
-        inner += `<path d="M${fx.toFixed(1)} ${fy.toFixed(1)} Q${(fx + segW * 0.35).toFixed(1)} ${(fy - 1.4).toFixed(1)} ${(fx + segW * 0.65).toFixed(1)} ${fy.toFixed(1)} T${(fx + segW).toFixed(1)} ${fy.toFixed(1)}" fill="none" stroke="#f1f5f9" stroke-width="${thick}" stroke-linecap="round" opacity="${op}" />`;
-      }
-    } else if (wxKey === "rain" || wxKey === "storm") {
-      // Subtle cloud cap at top + delicate falling diagonal rain streaks
-      const capR = bw * 0.34;
-      inner += `
-        <g fill="${wxKey === "storm" ? "#818cf8" : "#94a3b8"}" opacity="0.16">
-          <circle cx="${(bx + bw * 0.28).toFixed(1)}" cy="${(by + 3).toFixed(1)}" r="${capR.toFixed(1)}" />
-          <circle cx="${(bx + bw * 0.72).toFixed(1)}" cy="${(by + 2).toFixed(1)}" r="${(capR * 1.05).toFixed(1)}" />
-        </g>
-      `;
-      const dense = (precipPct || 0) >= 50 || wxKey === "storm";
-      const cols = dense ? 3 : 2;
-      const rowStep = dense ? 13 : 16;
-      const rows = Math.max(2, Math.ceil((bh - 4) / rowStep));
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const xFrac = (c + 0.45 + ((r % 2) * 0.35)) / cols;
-          const rx1 = bx + xFrac * bw;
-          const ry1 = by + 7 + r * rowStep + ((c % 2) * 3.5);
-          const dropLen = dense ? 6.5 : 5.5;
-          const rx2 = rx1 - 1.8;
-          const ry2 = ry1 + dropLen;
-          if (ry1 > by + bh) continue;
-          const op = (0.36 - ((ry1 - by) / Math.max(1, bh)) * 0.16).toFixed(2);
-          inner += `<line x1="${rx1.toFixed(1)}" y1="${ry1.toFixed(1)}" x2="${rx2.toFixed(1)}" y2="${ry2.toFixed(1)}" stroke="#bae6fd" stroke-width="${dense ? "1.05" : "0.9"}" stroke-linecap="round" opacity="${op}" />`;
-        }
-      }
-      if (wxKey === "storm" && bh >= 26) {
-        const lx = cxBar + 1;
-        const ly = by + Math.max(10, bh * 0.28);
-        const lh = Math.min(20, bh * 0.42);
-        inner += `<polyline points="${(lx + 2).toFixed(1)},${ly.toFixed(1)} ${(lx - 2.6).toFixed(1)},${(ly + lh * 0.52).toFixed(1)} ${(lx + 1.2).toFixed(1)},${(ly + lh * 0.52).toFixed(1)} ${(lx - 2.2).toFixed(1)},${(ly + lh).toFixed(1)}" fill="none" stroke="#fde047" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" />`;
-      }
-    } else if (wxKey === "snow") {
-      // Subtle drifting snowflakes
-      const count = Math.max(3, Math.min(8, Math.floor(bh / 11)));
-      for (let f = 0; f < count; f++) {
-        const h1 = Math.sin((idx + 2) * 19.7 + f * 37.1) * 43758.5453;
-        const h2 = Math.sin((idx + 2) * 61.3 + f * 23.9) * 24634.6345;
-        const rx = h1 - Math.floor(h1);
-        const ry = h2 - Math.floor(h2);
-        const fx = bx + 3 + rx * Math.max(2, bw - 6);
-        const fy = by + 5 + ry * Math.max(4, bh - 10);
-        const r = f % 3 === 0 ? 1.45 : 1.0;
-        inner += `<circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="${r}" fill="#f8fafc" opacity="${(0.42 - ry * 0.18).toFixed(2)}" />`;
-      }
-    }
-    return inner;
-  }
-
   const wxStrokeMap = {
     sun: { normal: "rgba(251,191,36,0.58)", peak: "rgba(254,240,138,0.95)" },
     "clear-night": { normal: "rgba(96,165,250,0.38)", peak: "rgba(147,197,253,0.88)" },
@@ -423,7 +267,6 @@ function renderUvTempChart(points, weatherData, opts = {}) {
     storm: { normal: "rgba(129,140,248,0.62)", peak: "rgba(253,224,71,0.95)" },
   };
 
-  let barClipsHtml = "";
   let barsHtml = "";
   const uvCoords = [];
   const windCoords = [];
@@ -445,14 +288,11 @@ function renderUvTempChart(points, weatherData, opts = {}) {
     else if (!wxStrokeMap[rawIcon]) wxKey = isNight ? "clear-night" : "cloud";
 
     const gradId = `${prefix}WxGrad_${wxKey.replace("-", "_")}`;
-    const clipId = `${prefix}BarClip_${i}`;
     const st = wxStrokeMap[wxKey] || wxStrokeMap.cloud;
     const stroke = isPeakT ? st.peak : st.normal;
     const strokeW = isPeakT ? "1.35" : "0.75";
     const condLabel = p.label || rawIcon;
     const hrTip = i === 0 ? "Now" : p.hour_label || "";
-
-    barClipsHtml += `<clipPath id="${clipId}"><rect x="${barX.toFixed(1)}" y="${barY.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="6" /></clipPath>`;
 
     // Minimalist pass (#2 & #3): flat bar silhouette + de-duplicated Now / first High / first Low / last / spaced 3h
     const isAnchor = i === 0 || i === n - 1 || i === peakIdx || i === minIdx;
@@ -487,8 +327,6 @@ function renderUvTempChart(points, weatherData, opts = {}) {
     }
   });
 
-  const uvLinePath = smoothSvgPath(uvCoords);
-  const uvAreaPath = `${uvLinePath} L${uvCoords[uvCoords.length - 1][0].toFixed(1)},${baseY} L${uvCoords[0][0].toFixed(1)},${baseY} Z`;
 
   let windLayerHtml = "";
   if (windCoords.length >= 2) {
@@ -624,7 +462,6 @@ function renderUvTempChart(points, weatherData, opts = {}) {
           <stop offset="0%" stop-color="#f8fafc" stop-opacity="0" />
           <stop offset="100%" stop-color="#f8fafc" stop-opacity="0.95" />
         </linearGradient>
-        ${barClipsHtml}
       </defs>
       ${nightBgHtml}
       ${gridHtml}

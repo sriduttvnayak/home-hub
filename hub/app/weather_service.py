@@ -53,6 +53,120 @@ def _deg_to_cardinal(deg: Optional[float]) -> str:
     return dirs[int((float(deg) + 22.5) // 45) % 8]
 
 
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+HOURLY_FIELDS = "temperature_2m,weather_code,precipitation_probability,uv_index,wind_speed_10m"
+AQI_CATEGORIES = ((50, "Good"), (100, "Moderate"), (150, "Sensitive"), (200, "Unhealthy"), (300, "Very Unhealthy"))
+
+
+def _condition(code: Any) -> Dict[str, str]:
+    return WMO_CODES.get(int(code or 0), {"label": "Cloudy", "icon": "cloud"})
+
+
+def _rounded(value: Any, digits: Optional[int] = None) -> Any:
+    return None if value is None else round(float(value), digits)
+
+
+def _short_time(iso_str: Optional[str], fmt: str) -> Optional[str]:
+    """'2026-07-10T06:05' -> '6:05a'"""
+    try:
+        return datetime.fromisoformat(iso_str or "").strftime(fmt).lower().replace("am", "a").replace("pm", "p")
+    except ValueError:
+        return None
+
+
+def _is_fahrenheit(units: str) -> bool:
+    return units.lower() == "fahrenheit"
+
+
+def _forecast_params(lat: float, lon: float, tz: str, units: str) -> Dict[str, Any]:
+    f = _is_fahrenheit(units)
+    return {
+        "latitude": lat,
+        "longitude": lon,
+        "hourly": HOURLY_FIELDS,
+        "temperature_unit": "fahrenheit" if f else "celsius",
+        "wind_speed_unit": "mph" if f else "kmh",
+        "timezone": tz,
+    }
+
+
+def _parse_city(data: Dict[str, Any], tz: str) -> Dict[str, Any]:
+    """Shape an Open-Meteo response the same way for the home and secondary city."""
+
+    def rows(block: str) -> List[Dict[str, Any]]:
+        raw = data.get(block) or {}
+        return [
+            {k: v[i] if v and i < len(v) else None for k, v in raw.items()}
+            for i in range(len(raw.get("time") or []))
+        ]
+
+    def precip(block: str, field: str, i: int) -> Any:
+        values = (data.get(block) or {}).get(field) or []
+        return values[i] if i < len(values) else 0  # a missing column means 0; a null means unknown
+
+    days = rows("daily")
+    daily = []
+    for i, d in enumerate(days):
+        daily.append(
+            {
+                "date": d["time"],
+                "high": _rounded(d.get("temperature_2m_max")),
+                "low": _rounded(d.get("temperature_2m_min")),
+                "precip_pct": precip("daily", "precipitation_probability_max", i),
+                "uv_max": _rounded(d.get("uv_index_max"), 1),
+                "wind_max": _rounded(d.get("wind_speed_10m_max")),
+                "gust_max": _rounded(d.get("wind_gusts_10m_max")),
+                **_condition(d.get("weather_code")),
+            }
+        )
+
+    sun_events = [
+        {"type": kind, "time": d[kind], "label": _short_time(d[kind], "%-I:%M%p")}
+        for d in days[:2]
+        for kind in ("sunrise", "sunset")
+        if d.get(kind)
+    ]
+
+    # Next 16 hours from the current local hour, for the Around tab chart
+    hours = rows("hourly")
+    now_key = datetime.now(ZoneInfo(tz)).strftime("%Y-%m-%dT%H:00")
+    base = next((i for i, h in enumerate(hours) if h["time"] >= now_key), 0)
+    hourly = []
+    for i, h in enumerate(hours[base : base + 16], start=base):
+        hourly.append(
+            {
+                "time": h["time"],
+                "hour_label": _short_time(h["time"], "%-I%p") or "",
+                "temp": _rounded(h.get("temperature_2m")),
+                "uv": _rounded(h.get("uv_index") or 0.0, 1),
+                "wind": _rounded(h.get("wind_speed_10m"), 1),
+                "precip_pct": precip("hourly", "precipitation_probability", i),
+                "weather_code": int(h.get("weather_code") or 0),
+                **_condition(h.get("weather_code")),
+            }
+        )
+
+    return {
+        "daily": daily,
+        "sun_events": sun_events,
+        "today_sunrise": _short_time(days[0].get("sunrise"), "%-I:%M%p") if days else None,
+        "today_sunset": _short_time(days[0].get("sunset"), "%-I:%M%p") if days else None,
+        "hourly_uv_temp": hourly,
+    }
+
+
+def _parse_aqi(raw: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw, dict) or raw.get("us_aqi") is None:
+        return None
+    us_aqi = int(round(float(raw["us_aqi"])))
+    return {
+        "us_aqi": us_aqi,
+        "category": next((name for limit, name in AQI_CATEGORIES if us_aqi <= limit), "Hazardous"),
+        **{k: _rounded(raw.get(k), 1) for k in ("pm2_5", "pm10", "ozone")},
+    }
+
+
 class WeatherService:
     """Zero-API-key local weather via Open-Meteo with local disk cache."""
 
@@ -81,356 +195,125 @@ class WeatherService:
             "synced_at_utc": None,
         }
 
+    async def _fetch_secondary(self, client: httpx.AsyncClient) -> Optional[Dict[str, Any]]:
+        """Optional second city, configured via SECONDARY_CITY_* in .env."""
+        cfg = self.settings
+        name, tz, units = cfg.secondary_city_name.strip(), cfg.secondary_city_timezone, cfg.secondary_city_units
+        if not name:
+            return None
+        lat, lon = cfg.secondary_city_lat, cfg.secondary_city_lon
+        data: Dict[str, Any] = {}
+        us_aqi = None
+        try:
+            resp = await client.get(FORECAST_URL, params={
+                **_forecast_params(lat, lon, tz, units),
+                "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m",
+                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+                "forecast_days": 5,
+            })
+            if resp.status_code == 200:
+                data = resp.json()
+            aq_resp = await client.get(
+                AIR_QUALITY_URL, params={"latitude": lat, "longitude": lon, "current": "us_aqi", "timezone": tz}
+            )
+            if aq_resp.status_code == 200:
+                us_aqi = (aq_resp.json().get("current") or {}).get("us_aqi")
+        except Exception as exc:
+            logger.warning("Secondary city weather fetch failed: %s", safe_error(exc))
+
+        cur = data.get("current") if isinstance(data, dict) else None
+        if not cur:
+            return None
+        city = _parse_city(data, tz)
+        for day in city["daily"]:
+            for unused in ("uv_max", "wind_max", "gust_max"):  # not requested for this city
+                del day[unused]
+        return {
+            "location": name,
+            "timezone": tz,
+            "tz_abbr": cfg.secondary_city_tz_abbr,
+            "units": "°F" if _is_fahrenheit(units) else "°C",
+            "wind_units": "mph" if _is_fahrenheit(units) else "km/h",
+            "us_aqi": None if us_aqi is None else int(round(float(us_aqi))),
+            "current": {
+                "temp": round(cur.get("temperature_2m", 0)),
+                "humidity": cur.get("relative_humidity_2m"),
+                "wind": round(cur.get("wind_speed_10m", 0)),
+                **_condition(cur.get("weather_code")),
+            },
+            **city,
+        }
+
     async def refresh(self) -> Dict[str, Any]:
-        unit = "fahrenheit" if self.settings.weather_units.lower() == "fahrenheit" else "celsius"
-        params = {
-            "latitude": self.settings.weather_lat,
-            "longitude": self.settings.weather_lon,
-            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
-            "hourly": "temperature_2m,weather_code,precipitation_probability,uv_index,wind_speed_10m",
-            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset",
-            "temperature_unit": unit,
-            "wind_speed_unit": "mph" if unit == "fahrenheit" else "kmh",
-            "timezone": self.settings.timezone,
-            "forecast_days": 6,
-        }
-        aqi_params = {
-            "latitude": self.settings.weather_lat,
-            "longitude": self.settings.weather_lon,
-            "current": "us_aqi,pm2_5,pm10,ozone",
-            "timezone": self.settings.timezone,
-        }
+        cfg = self.settings
+        lat, lon, tz = cfg.weather_lat, cfg.weather_lon, cfg.timezone
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
-                resp = await client.get("https://api.open-meteo.com/v1/forecast", params=params)
+                resp = await client.get(FORECAST_URL, params={
+                    **_forecast_params(lat, lon, tz, cfg.weather_units),
+                    "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+                    "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset",
+                    "forecast_days": 6,
+                })
                 resp.raise_for_status()
                 data = resp.json()
-                aqi_data = None
+                aqi = None
                 try:
-                    aq_resp = await client.get(
-                        "https://air-quality-api.open-meteo.com/v1/air-quality",
-                        params=aqi_params,
-                    )
+                    aq_resp = await client.get(AIR_QUALITY_URL, params={
+                        "latitude": lat, "longitude": lon, "current": "us_aqi,pm2_5,pm10,ozone", "timezone": tz,
+                    })
                     if aq_resp.status_code == 200:
-                        aqi_data = aq_resp.json().get("current")
-                except Exception as aq_exc:
-                    logger.warning("AQI fetch failed: %s", safe_error(aq_exc))
-
-                # Optional Secondary City (configured via SECONDARY_CITY_* in .env)
-                sec_name = self.settings.secondary_city_name.strip()
-                sec_data = None
-                sec_aqi = None
-                if sec_name:
-                    sec_unit = (
-                        "fahrenheit"
-                        if self.settings.secondary_city_units.lower() == "fahrenheit"
-                        else "celsius"
-                    )
-                    try:
-                        sec_resp = await client.get(
-                            "https://api.open-meteo.com/v1/forecast",
-                            params={
-                                "latitude": self.settings.secondary_city_lat,
-                                "longitude": self.settings.secondary_city_lon,
-                                "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m",
-                                "hourly": "temperature_2m,weather_code,precipitation_probability,uv_index,wind_speed_10m",
-                                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
-                                "temperature_unit": sec_unit,
-                                "wind_speed_unit": "mph" if sec_unit == "fahrenheit" else "kmh",
-                                "timezone": self.settings.secondary_city_timezone,
-                                "forecast_days": 5,
-                            },
-                        )
-                        if sec_resp.status_code == 200:
-                            sec_data = sec_resp.json()
-                        sec_aq_resp = await client.get(
-                            "https://air-quality-api.open-meteo.com/v1/air-quality",
-                            params={
-                                "latitude": self.settings.secondary_city_lat,
-                                "longitude": self.settings.secondary_city_lon,
-                                "current": "us_aqi",
-                                "timezone": self.settings.secondary_city_timezone,
-                            },
-                        )
-                        if sec_aq_resp.status_code == 200:
-                            sec_aqi = (sec_aq_resp.json().get("current") or {}).get("us_aqi")
-                    except Exception as sec_exc:
-                        logger.warning("Secondary city weather fetch failed: %s", safe_error(sec_exc))
+                        aqi = _parse_aqi(aq_resp.json().get("current"))
+                except Exception as exc:
+                    logger.warning("AQI fetch failed: %s", safe_error(exc))
+                secondary = await self._fetch_secondary(client)
         except Exception as exc:
             logger.warning("Weather fetch failed: %s", safe_error(exc))
             return self.get_cached()
 
-        cur = data.get("current") or {}
-        code = int(cur.get("weather_code", 0))
-        meta = WMO_CODES.get(code, {"label": "Cloudy", "icon": "cloud"})
-
-        daily_raw = data.get("daily") or {}
-        dates = daily_raw.get("time") or []
-        codes = daily_raw.get("weather_code") or []
-        highs = daily_raw.get("temperature_2m_max") or []
-        lows = daily_raw.get("temperature_2m_min") or []
-        precips = daily_raw.get("precipitation_probability_max") or []
-        uvs = daily_raw.get("uv_index_max") or []
-        winds = daily_raw.get("wind_speed_10m_max") or []
-        gusts = daily_raw.get("wind_gusts_10m_max") or []
-        sunrises = daily_raw.get("sunrise") or []
-        sunsets = daily_raw.get("sunset") or []
-
-        def _fmt_sun(iso_str: Optional[str]) -> Optional[str]:
-            if not iso_str:
-                return None
-            try:
-                dt = datetime.fromisoformat(iso_str)
-                return dt.strftime("%-I:%M%p").lower().replace("am", "a").replace("pm", "p")
-            except Exception:
-                return None
-
-        sun_events: List[Dict[str, Any]] = []
-        for idx in range(min(2, len(dates))):
-            if idx < len(sunrises) and sunrises[idx]:
-                sun_events.append(
-                    {"type": "sunrise", "time": sunrises[idx], "label": _fmt_sun(sunrises[idx])}
-                )
-            if idx < len(sunsets) and sunsets[idx]:
-                sun_events.append(
-                    {"type": "sunset", "time": sunsets[idx], "label": _fmt_sun(sunsets[idx])}
-                )
-
-        daily = []
-        for i in range(len(dates)):
-            c = int(codes[i]) if i < len(codes) else 0
-            dm = WMO_CODES.get(c, {"label": "Cloudy", "icon": "cloud"})
-            daily.append(
-                {
-                    "date": dates[i],
-                    "high": round(highs[i]) if i < len(highs) else None,
-                    "low": round(lows[i]) if i < len(lows) else None,
-                    "precip_pct": precips[i] if i < len(precips) else 0,
-                    "uv_max": round(uvs[i], 1) if i < len(uvs) and uvs[i] is not None else None,
-                    "wind_max": round(winds[i]) if i < len(winds) and winds[i] is not None else None,
-                    "gust_max": round(gusts[i]) if i < len(gusts) and gusts[i] is not None else None,
-                    "label": dm["label"],
-                    "icon": dm["icon"],
-                }
-            )
-
-        # Pick next +1h, +2h, +4h, +8h, +12h forecast slots relative to local time
-        hourly_raw = data.get("hourly") or {}
-        h_times = hourly_raw.get("time") or []
-        h_temps = hourly_raw.get("temperature_2m") or []
-        h_codes = hourly_raw.get("weather_code") or []
-        h_precips = hourly_raw.get("precipitation_probability") or []
-        h_uvs = hourly_raw.get("uv_index") or []
-        h_winds = hourly_raw.get("wind_speed_10m") or []
-
-        tz = ZoneInfo(self.settings.timezone)
-        now_local = datetime.now(tz).replace(minute=0, second=0, microsecond=0)
-        now_key = now_local.strftime("%Y-%m-%dT%H:00")
-        base_idx = 0
-        for idx, tstr in enumerate(h_times):
-            if tstr >= now_key:
-                base_idx = idx
-                break
-
-        hourly_steps: List[Dict[str, Any]] = []
-        for offset in (1, 2, 4, 8, 12):
-            idx = base_idx + offset
-            if idx < len(h_times):
-                c = int(h_codes[idx]) if idx < len(h_codes) else 0
-                hm = WMO_CODES.get(c, {"label": "Cloudy", "icon": "cloud"})
-                try:
-                    dt = datetime.fromisoformat(h_times[idx])
-                    hr = dt.strftime("%-I%p").lower().replace("am", "a").replace("pm", "p")
-                except Exception:
-                    hr = f"+{offset}h"
-                hourly_steps.append(
-                    {
-                        "offset_h": offset,
-                        "label": f"+{offset}h",
-                        "hour_label": hr,
-                        "temp": round(h_temps[idx]) if idx < len(h_temps) else None,
-                        "precip_pct": h_precips[idx] if idx < len(h_precips) else 0,
-                        "label_cond": hm["label"],
-                        "icon": hm["icon"],
-                    }
-                )
-
-        # Next 16 hours of Temp + UV + hourly condition for the Around tab combined bar/line chart
-        hourly_uv_temp: List[Dict[str, Any]] = []
-        for idx in range(base_idx, min(base_idx + 16, len(h_times))):
-            c = int(h_codes[idx]) if idx < len(h_codes) and h_codes[idx] is not None else 0
-            hm = WMO_CODES.get(c, {"label": "Cloudy", "icon": "cloud"})
-            try:
-                dt = datetime.fromisoformat(h_times[idx])
-                hr = dt.strftime("%-I%p").lower().replace("am", "a").replace("pm", "p")
-            except Exception:
-                hr = ""
-            hourly_uv_temp.append(
-                {
-                    "time": h_times[idx],
-                    "hour_label": hr,
-                    "temp": round(h_temps[idx]) if idx < len(h_temps) and h_temps[idx] is not None else None,
-                    "uv": round(float(h_uvs[idx]), 1) if idx < len(h_uvs) and h_uvs[idx] is not None else 0.0,
-                    "wind": round(float(h_winds[idx]), 1) if idx < len(h_winds) and h_winds[idx] is not None else None,
-                    "precip_pct": h_precips[idx] if idx < len(h_precips) else 0,
-                    "weather_code": c,
-                    "icon": hm["icon"],
-                    "label": hm["label"],
-                }
-            )
-
-        aqi_out: Optional[Dict[str, Any]] = None
-        if isinstance(aqi_data, dict) and aqi_data.get("us_aqi") is not None:
-            us_aqi = int(round(float(aqi_data["us_aqi"])))
-            if us_aqi <= 50:
-                cat = "Good"
-            elif us_aqi <= 100:
-                cat = "Moderate"
-            elif us_aqi <= 150:
-                cat = "Sensitive"
-            elif us_aqi <= 200:
-                cat = "Unhealthy"
-            elif us_aqi <= 300:
-                cat = "Very Unhealthy"
-            else:
-                cat = "Hazardous"
-            aqi_out = {
-                "us_aqi": us_aqi,
-                "category": cat,
-                "pm2_5": round(float(aqi_data["pm2_5"]), 1) if aqi_data.get("pm2_5") is not None else None,
-                "pm10": round(float(aqi_data["pm10"]), 1) if aqi_data.get("pm10") is not None else None,
-                "ozone": round(float(aqi_data["ozone"]), 1) if aqi_data.get("ozone") is not None else None,
-            }
-
-        secondary_out: Optional[Dict[str, Any]] = None
-        if sec_name and isinstance(sec_data, dict) and sec_data.get("current"):
-            sc = sec_data["current"]
-            scode = int(sc.get("weather_code", 0))
-            sm = WMO_CODES.get(scode, {"label": "Cloudy", "icon": "cloud"})
-            sd = sec_data.get("daily") or {}
-            sdates = sd.get("time") or []
-            scodes = sd.get("weather_code") or []
-            shighs = sd.get("temperature_2m_max") or []
-            slows = sd.get("temperature_2m_min") or []
-            sprecips = sd.get("precipitation_probability_max") or []
-            ssunrises = sd.get("sunrise") or []
-            ssunsets = sd.get("sunset") or []
-            sdaily = []
-            for i in range(len(sdates)):
-                dm = WMO_CODES.get(int(scodes[i]) if i < len(scodes) else 0, {"label": "Cloudy", "icon": "cloud"})
-                sdaily.append(
-                    {
-                        "date": sdates[i],
-                        "high": round(shighs[i]) if i < len(shighs) else None,
-                        "low": round(slows[i]) if i < len(slows) else None,
-                        "precip_pct": sprecips[i] if i < len(sprecips) else 0,
-                        "label": dm["label"],
-                        "icon": dm["icon"],
-                    }
-                )
-
-            sec_sun_events: List[Dict[str, Any]] = []
-            for idx in range(min(2, len(sdates))):
-                if idx < len(ssunrises) and ssunrises[idx]:
-                    sec_sun_events.append(
-                        {"type": "sunrise", "time": ssunrises[idx], "label": _fmt_sun(ssunrises[idx])}
-                    )
-                if idx < len(ssunsets) and ssunsets[idx]:
-                    sec_sun_events.append(
-                        {"type": "sunset", "time": ssunsets[idx], "label": _fmt_sun(ssunsets[idx])}
-                    )
-
-            sh = sec_data.get("hourly") or {}
-            sh_times = sh.get("time") or []
-            sh_temps = sh.get("temperature_2m") or []
-            sh_codes = sh.get("weather_code") or []
-            sh_precips = sh.get("precipitation_probability") or []
-            sh_uvs = sh.get("uv_index") or []
-            sh_winds = sh.get("wind_speed_10m") or []
-            sec_tz = ZoneInfo(self.settings.secondary_city_timezone)
-            sec_now_key = datetime.now(sec_tz).replace(minute=0, second=0, microsecond=0).strftime("%Y-%m-%dT%H:00")
-            s_base = 0
-            for idx, tstr in enumerate(sh_times):
-                if tstr >= sec_now_key:
-                    s_base = idx
-                    break
-            sec_hourly_uv_temp: List[Dict[str, Any]] = []
-            for idx in range(s_base, min(s_base + 16, len(sh_times))):
-                sc_hr = int(sh_codes[idx]) if idx < len(sh_codes) and sh_codes[idx] is not None else 0
-                shm = WMO_CODES.get(sc_hr, {"label": "Cloudy", "icon": "cloud"})
-                try:
-                    dt = datetime.fromisoformat(sh_times[idx])
-                    hr = dt.strftime("%-I%p").lower().replace("am", "a").replace("pm", "p")
-                except Exception:
-                    hr = ""
-                sec_hourly_uv_temp.append(
-                    {
-                        "time": sh_times[idx],
-                        "hour_label": hr,
-                        "temp": round(sh_temps[idx]) if idx < len(sh_temps) and sh_temps[idx] is not None else None,
-                        "uv": round(float(sh_uvs[idx]), 1) if idx < len(sh_uvs) and sh_uvs[idx] is not None else 0.0,
-                        "wind": round(float(sh_winds[idx]), 1) if idx < len(sh_winds) and sh_winds[idx] is not None else None,
-                        "precip_pct": sh_precips[idx] if idx < len(sh_precips) else 0,
-                        "weather_code": sc_hr,
-                        "icon": shm["icon"],
-                        "label": shm["label"],
-                    }
-                )
-
-            sec_unit_sym = "°F" if self.settings.secondary_city_units.lower() == "fahrenheit" else "°C"
-            secondary_out = {
-                "location": sec_name,
-                "timezone": self.settings.secondary_city_timezone,
-                "tz_abbr": self.settings.secondary_city_tz_abbr,
-                "units": sec_unit_sym,
-                "wind_units": "mph" if self.settings.secondary_city_units.lower() == "fahrenheit" else "km/h",
-                "us_aqi": int(round(float(sec_aqi))) if sec_aqi is not None else None,
-                "today_sunrise": _fmt_sun(ssunrises[0]) if ssunrises else None,
-                "today_sunset": _fmt_sun(ssunsets[0]) if ssunsets else None,
-                "sun_events": sec_sun_events,
-                "hourly_uv_temp": sec_hourly_uv_temp,
-                "current": {
-                    "temp": round(sc.get("temperature_2m", 0)),
-                    "humidity": sc.get("relative_humidity_2m"),
-                    "wind": round(sc.get("wind_speed_10m", 0)),
-                    "label": sm["label"],
-                    "icon": sm["icon"],
-                },
-                "daily": sdaily,
-            }
-
         # Preserve last known AQI / secondary city if only a secondary upstream call blipped
-        if aqi_out is None and self._latest:
-            aqi_out = self._latest.get("aqi")
-        if secondary_out is None and sec_name and self._latest:
-            secondary_out = self._latest.get("secondary_city")
+        if self._latest:
+            aqi = aqi or self._latest.get("aqi")
+            if secondary is None and cfg.secondary_city_name.strip():
+                secondary = self._latest.get("secondary_city")
 
+        cur = data.get("current") or {}
+        city = _parse_city(data, tz)
+        hourly = city["hourly_uv_temp"]
         payload = {
-            "location": self.settings.weather_location_name,
-            "lat": self.settings.weather_lat,
-            "lon": self.settings.weather_lon,
-            "units": "°F" if unit == "fahrenheit" else "°C",
-            "wind_units": "mph" if unit == "fahrenheit" else "km/h",
+            "location": cfg.weather_location_name,
+            "lat": lat,
+            "lon": lon,
+            "units": "°F" if _is_fahrenheit(cfg.weather_units) else "°C",
+            "wind_units": "mph" if _is_fahrenheit(cfg.weather_units) else "km/h",
             "synced_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "current": {
                 "temp": round(cur.get("temperature_2m", 0)),
                 "feels_like": round(cur.get("apparent_temperature", 0)),
                 "humidity": cur.get("relative_humidity_2m"),
                 "wind": round(cur.get("wind_speed_10m", 0)),
-                "wind_gust": round(cur.get("wind_gusts_10m", 0)) if cur.get("wind_gusts_10m") is not None else None,
-                "wind_deg": round(cur.get("wind_direction_10m", 0)) if cur.get("wind_direction_10m") is not None else None,
+                "wind_gust": _rounded(cur.get("wind_gusts_10m")),
+                "wind_deg": _rounded(cur.get("wind_direction_10m")),
                 "wind_dir": _deg_to_cardinal(cur.get("wind_direction_10m")),
-                "label": meta["label"],
-                "icon": meta["icon"],
+                **_condition(cur.get("weather_code")),
             },
-            "aqi": aqi_out,
-            "secondary_city": secondary_out,
-            "sun_events": sun_events,
-            "today_sunrise": _fmt_sun(sunrises[0]) if sunrises else None,
-            "today_sunset": _fmt_sun(sunsets[0]) if sunsets else None,
-            "hourly_steps": hourly_steps,
-            "hourly_uv_temp": hourly_uv_temp,
-            "daily": daily,
+            "aqi": aqi,
+            "secondary_city": secondary,
+            # Topbar strip: the forecast 1, 2, 4, 8 and 12 hours from now
+            "hourly_steps": [
+                {
+                    "offset_h": offset,
+                    "label": f"+{offset}h",
+                    "hour_label": hourly[offset]["hour_label"] or f"+{offset}h",
+                    "temp": hourly[offset]["temp"],
+                    "precip_pct": hourly[offset]["precip_pct"],
+                    "label_cond": hourly[offset]["label"],
+                    "icon": hourly[offset]["icon"],
+                }
+                for offset in (1, 2, 4, 8, 12)
+                if offset < len(hourly)
+            ],
+            **city,
         }
         self._latest = payload
         try:
