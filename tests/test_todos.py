@@ -131,10 +131,14 @@ await Promise.all([form.on.submit({ preventDefault() {} }), form.on.submit({ pre
 out.saved = [input.value, calls.length - n, root.querySelector(".todo-title").textContent];
 await root.querySelector(".todo-toggle").on.click();
 out.toggle = calls.at(-1);
+const finished = data("done one"); finished.owners[0].items[0].done = true; renderTodos(root, finished);
+const del = root.querySelector(".todo-delete"), c0 = calls.length;
+await del.on.click(); out.firstTap = [calls.length - c0, del.textContent];
+await del.on.click(); out.secondTap = calls.at(-1).slice(0, 2);
 const H = 3600000, seq = Array.from({ length: 7000 }, (_, h) => themeForHour(new Date(1798000000000 + h * H)).id);
 out.repeats = seq.filter((t, i) => i && t === seq[i - 1]).length;
-out.share = THEMES.every((t) => Math.abs(seq.filter((x) => x === t.id).length - 1000) <= 2);
-out.orders = new Set(Array.from({ length: 100 }, (_, r) => seq.slice(r * 7, r * 7 + 7).join())).size > 50;
+out.share = THEMES.every((t) => Math.abs(seq.filter((x) => x === t.id).length - seq.length / THEMES.length) <= 2);
+out.orders = new Set(Array.from({ length: 100 }, (_, r) => seq.slice(r * THEMES.length, (r + 1) * THEMES.length).join())).size > 50;
 const D = Date; let now = 1798000000000; globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(now); } };
 const themed = data("x"); themed.owners[2].princess = true; renderTodos(root, themed);
 const typed = root.children[2].querySelector(".todo-input"), before = root.children[2].dataset.theme; typed.value = "keep me";
@@ -149,7 +153,7 @@ class TestTodoFrontend(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_board_keeps_typing_and_handles_failures(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            for name in ("todo.js", "themes.js"):
+            for name in ("todo.js", "themes.js", "scenes.js"):
                 shutil.copy(HUB_DIR / "app/static/js" / name, td)
             (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
             (Path(td) / "harness.js").write_text(_HARNESS, encoding="utf-8")
@@ -162,6 +166,8 @@ class TestTodoFrontend(unittest.TestCase):
             "failed": ["half typed", True],          # not saved: text kept, message shown
             "saved": ["", 1, "new"],                 # double tap adds once
             "toggle": ["PATCH", "/api/todos/7", '{"done":true}'],
+            "firstTap": [0, "Delete?"],              # a stray tap never deletes
+            "secondTap": ["DELETE", "/api/todos/7"],
             "repeats": 0,                            # never the same theme two hours running
             "share": True,                           # every theme gets equal time
             "orders": True,                          # shuffled, not a fixed cycle

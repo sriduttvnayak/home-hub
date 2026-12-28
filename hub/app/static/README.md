@@ -12,6 +12,7 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Wyze plug controls, Pond state + inline SVG charts |
 | `todo.js` | Family to-do quadrant; standalone, shared by the Today view and the phone page `todo.html` (`/todo`) |
+| `scenes.js` | Original castle and princess drawings used by `themes.js` |
 | `themes.js` | Hourly storybook themes for `TODO_PRINCESS_OWNER`; original art, or your own `config/logos/princess-<id>.png` |
 | `app.js` | Entry point (`<script type="module">`): initial API fetches, WebSocket with exponential backoff, DOM event wiring, minute-aligned clock timer |
 

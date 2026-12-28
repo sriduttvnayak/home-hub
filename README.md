@@ -71,11 +71,11 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
 
 ## Family To-Dos
 
-The **Today** view has a to-do square for each name in `TODO_OWNERS` (`.env`). Tap to add or check off; finished items clear at midnight.
+The **Today** view has a to-do square for each name in `TODO_OWNERS` (`.env`). Tap to add or check off; finished items drop to the bottom and clear at midnight.
 
 - **Phones:** open `http://<pi-address>:8080/todo` on the home Wi-Fi and use **Share → Add to Home Screen**.
 - **Siri:** make a Shortcut with **Ask for Input** (Text), then **Get Contents of URL** `http://<pi-address>:8080/api/todos`, method `POST`, JSON body `owner` (a name from `TODO_OWNERS`) and `title` (the input). **Get Dictionary Value** `message` gives a reply to show or speak.
-- **Storybook theme:** `TODO_PRINCESS_OWNER` gives that person's square one of seven original princess themes, changing every hour. To use your own picture, save it on the Pi as `config/logos/princess-<id>.png` (gitignored).
+- **Storybook theme:** `TODO_PRINCESS_OWNER` gives that person's square one of eight original princess themes, changing every hour. To use your own picture, save it on the Pi as `config/logos/princess-<id>.png` (gitignored).
 
   | id | Theme |
   |---|---|
@@ -86,5 +86,6 @@ The **Today** view has a to-do square for each name in `TODO_OWNERS` (`.env`). T
   | `lantern` | Lantern Princess |
   | `apple` | Apple Princess |
   | `lamp` | Desert Princess |
+  | `mountain` | Mountain Princess |
 
 - The hub has no login, so anyone on your Wi-Fi can see and change to-dos.

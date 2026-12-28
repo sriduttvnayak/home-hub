@@ -71,7 +71,7 @@ function buildSquare(root, owner) {
     if (await send(root, square, "POST", "", { owner: owner.name, title })) input.value = "";
     add.disabled = false;
   });
-  square.append(make("div", "todo-art"), head, make("div", "todo-list"), make("div", "todo-note"), form);
+  square.append(head, make("div", "todo-list"), make("div", "todo-note"), make("div", "todo-art"), form);
   return square;
 }
 
@@ -86,7 +86,13 @@ function buildItem(root, square, item) {
   if (item.done) {
     const del = make("button", "todo-delete", "×");
     del.setAttribute("aria-label", `Delete ${item.title}`);
-    del.addEventListener("click", () => send(root, square, "DELETE", `/${item.id}`));
+    let armed = false; // the × appears where the finger just was, so one stray tap must not delete
+    del.addEventListener("click", () => {
+      if (armed) return send(root, square, "DELETE", `/${item.id}`);
+      armed = true;
+      del.textContent = "Delete?";
+      del.className = "todo-delete is-armed";
+    });
     row.append(del);
   }
   return row;
