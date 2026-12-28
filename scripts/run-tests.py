@@ -15,7 +15,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HUB_DIR = REPO_ROOT / "hub"
@@ -33,6 +33,18 @@ def _flatten(suite: unittest.TestSuite) -> List[unittest.TestCase]:
         else:
             cases.append(item)
     return cases
+
+
+def _spread(cases: List[unittest.TestCase], rng: random.Random) -> List[unittest.TestCase]:
+    """Order shuffled tests so any first N of them are drawn evenly from every test file."""
+    by_file: Dict[str, List[unittest.TestCase]] = {}
+    for case in cases:
+        by_file.setdefault(type(case).__module__, []).append(case)
+    ranked = []
+    for group in by_file.values():
+        start = rng.random()  # keeps every test equally likely to be picked
+        ranked += [((i + start) / len(group), case) for i, case in enumerate(group)]
+    return [case for _, case in sorted(ranked, key=lambda r: r[0])]
 
 
 def main() -> int:
@@ -60,9 +72,10 @@ def main() -> int:
         selected = all_cases
     elif args.fraction is not None:
         count = max(1, min(total, round(total * args.fraction)))
-        selected = all_cases[:count]
+        selected = _spread(all_cases, rng)[:count]
     else:
-        selected = all_cases[: min(total, max(1, args.sample))]
+        count = min(total, max(1, args.sample))
+        selected = _spread(all_cases, rng)[:count]
 
     print(f"[run-tests] seed={seed} selected={len(selected)}/{total}")
     suite = unittest.TestSuite(selected)

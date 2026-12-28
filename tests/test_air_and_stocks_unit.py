@@ -20,7 +20,7 @@ NY = ZoneInfo("America/New_York")
 
 
 class TestWinixUnit(unittest.TestCase):
-    def test_all_airflow_codes(self) -> None:
+    def test_status_codes_including_float_strings(self) -> None:
         expected = {
             "01": "low", "02": "medium", "03": "high",
             "05": "turbo", "06": "sleep", "99": "unknown",
@@ -29,7 +29,20 @@ class TestWinixUnit(unittest.TestCase):
             res = parse_winix_attributes({"A02": "1", "A04": code, "A21": "100"})
             self.assertEqual(res["airflow"], name, f"code={code}")
 
-    def test_filter_pct_clamped_and_invalid_hours(self) -> None:
+        # Regression: Dining Room C545 returned S07="1.0" instead of "01"
+        parsed = parse_winix_attributes(
+            {"A02": "1", "A03": "01", "A04": "02", "A07": "1", "A21": "380", "S07": "1.0", "S08": "41"}
+        )
+        self.assertEqual(parsed["power"], "on")
+        self.assertEqual(parsed["mode"], "auto")
+        self.assertEqual(parsed["airflow"], "medium")
+        self.assertEqual(parsed["plasma"], "on")
+        self.assertEqual(parsed["air_quality"], "good")
+        self.assertEqual(parsed["air_qvalue"], "41")
+        self.assertEqual(parsed["filter_status"], "ok")
+        self.assertGreater(parsed["filter_life_pct"], 90)
+
+    def test_filter_life_thresholds_and_bad_hours(self) -> None:
         over = parse_winix_attributes({"A21": "99999"}, max_filter_hours=6480)
         self.assertEqual(over["filter_life_pct"], 0)
         self.assertEqual(over["filter_status"], "replace_now")
@@ -44,6 +57,16 @@ class TestWinixUnit(unittest.TestCase):
         self.assertIsNone(bad["filter_life_pct"])
         self.assertEqual(bad["filter_status"], "unknown")
 
+        soon = parse_winix_attributes({"A21": "5500"}, max_filter_hours=6480)
+        self.assertEqual(soon["filter_status"], "replace_soon")
+
+        now = parse_winix_attributes({"A21": "6200"}, max_filter_hours=6480)
+        self.assertEqual(now["filter_status"], "replace_now")
+
+        empty = parse_winix_attributes({"A21": ""})
+        self.assertIsNone(empty["filter_life_pct"])
+        self.assertEqual(empty["filter_status"], "unknown")
+
     def test_aes_round_trip_if_available(self) -> None:
         try:
             from app.winix_service import _winix_decrypt, _winix_encrypt
@@ -54,13 +77,12 @@ class TestWinixUnit(unittest.TestCase):
 
 
 class TestDysonUnit(unittest.TestCase):
-    def test_parse_int_sentinels(self) -> None:
+    def test_number_and_temperature_parsing(self) -> None:
         for bad in (None, "", "INIT", "OFF", "NONE", "FAIL", "INV", "bad"):
             self.assertIsNone(_parse_int(bad), f"val={bad!r}")
         self.assertEqual(_parse_int("0042"), 42)
         self.assertEqual(_parse_int("72.8"), 72)
 
-    def test_kelvin10_to_f(self) -> None:
         self.assertEqual(_kelvin10_to_f("2731"), 32)
         self.assertEqual(_kelvin10_to_f("2953"), 72)
         self.assertIsNone(_kelvin10_to_f("0"))
@@ -99,16 +121,35 @@ class TestStocksMarketStateUnit(unittest.TestCase):
         with patch("app.stocks_service.datetime", FixedDT):
             return compute_us_market_state(latest_trade_ts=trade_ts)
 
-    def test_intraday_phase_boundaries(self) -> None:
-        # Regular Tuesday (2026-12-29)
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 3, 59, tzinfo=NY)), "Overnight")
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 4, 0, tzinfo=NY)), "Pre-Market")
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 9, 29, tzinfo=NY)), "Pre-Market")
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 9, 30, tzinfo=NY)), "Open")
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 15, 59, tzinfo=NY)), "Open")
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 16, 0, tzinfo=NY)), "After Hours")
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 19, 59, tzinfo=NY)), "After Hours")
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 20, 0, tzinfo=NY)), "Closed")
+    def test_market_state_through_the_week(self) -> None:
+        for when, expected in (
+            ((2026, 12, 29, 3, 59), "Overnight"),   # a regular Tuesday
+            ((2026, 12, 29, 4, 0), "Pre-Market"),
+            ((2026, 12, 29, 9, 29), "Pre-Market"),
+            ((2026, 12, 29, 9, 30), "Open"),
+            ((2026, 12, 29, 15, 59), "Open"),
+            ((2026, 12, 29, 16, 0), "After Hours"),
+            ((2026, 12, 29, 19, 59), "After Hours"),
+            ((2026, 12, 29, 20, 0), "Closed"),      # maintenance pause
+            ((2026, 12, 28, 20, 30), "Closed"),
+            ((2026, 12, 28, 21, 0), "Overnight"),
+            ((2026, 12, 27, 20, 59), "Closed"),     # Sunday, before the week opens
+            ((2026, 12, 27, 21, 0), "Overnight"),
+            ((2026, 12, 28, 4, 0), "Pre-Market"),
+            ((2026, 12, 26, 1, 0), "Closed"),       # Saturday
+            ((2026, 12, 26, 11, 0), "Closed"),
+            ((2026, 12, 24, 22, 0), "Closed"),      # next day is Christmas
+            ((2026, 12, 25, 1, 0), "Closed"),
+            ((2026, 12, 25, 11, 0), "Closed"),
+            ((2027, 1, 18, 21, 0), "Overnight"),    # holiday evening, Tuesday's trade date
+        ):
+            with self.subTest(when):
+                self.assertEqual(self._state_at(datetime(*when, tzinfo=NY)), expected)
+
+        # A last trade 60 minutes old during market hours means an early close
+        open_dt = datetime(2026, 12, 28, 11, 0, tzinfo=NY)
+        self.assertEqual(self._state_at(open_dt, int(open_dt.timestamp()) - 120), "Open")
+        self.assertEqual(self._state_at(open_dt, int(open_dt.timestamp()) - 3600), "Closed")
 
     def test_holiday_table_format(self) -> None:
         self.assertGreaterEqual(len(US_MARKET_HOLIDAYS), 25)

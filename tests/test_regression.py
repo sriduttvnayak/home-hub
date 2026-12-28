@@ -3,16 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import gzip
-import json
-import logging
 import os
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 # Ensure tests never try to write to root-owned /data on CI runners or laptops
@@ -29,16 +26,13 @@ if str(HUB_DIR) not in sys.path:
     sys.path.insert(0, str(HUB_DIR))
 
 from app.calendar_service import _deduplicate_events, _parse_ics_bytes
-from app.commute_service import CommuteService, is_us_federal_holiday
+from app.commute_service import CommuteService
 from app.config import CalendarSource, Settings
 from app.db import HubDatabase
 from app.dyson_service import DysonService, _encode_dyson_password, parse_dyson_payloads
-from app.mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from app.sim_publisher import build_sim_payloads
-from app.stocks_service import PINNED_TICKERS, StocksService, compute_us_market_state
-from app.weather_service import WeatherService, _deg_to_cardinal
-from app.winix_service import parse_winix_attributes
-from app.wyze_service import WyzePlugService
+from app.stocks_service import PINNED_TICKERS, StocksService
+from app.weather_service import WeatherService
 
 
 class TestCalendarRegression(unittest.TestCase):
@@ -77,33 +71,6 @@ class TestCalendarRegression(unittest.TestCase):
         dinner = next(e for e in merged if not e["all_day"])
         self.assertTrue(dinner["shared"])
         self.assertEqual(len(dinner["owners"]), 2)
-
-
-class TestWinixRegression(unittest.TestCase):
-    def test_float_string_codes_and_filter_thresholds(self) -> None:
-        # Regression: Dining Room C545 returned S07="1.0" instead of "01"
-        parsed = parse_winix_attributes(
-            {"A02": "1", "A03": "01", "A04": "02", "A07": "1", "A21": "380", "S07": "1.0", "S08": "41"}
-        )
-        self.assertEqual(parsed["power"], "on")
-        self.assertEqual(parsed["mode"], "auto")
-        self.assertEqual(parsed["airflow"], "medium")
-        self.assertEqual(parsed["plasma"], "on")
-        self.assertEqual(parsed["air_quality"], "good")
-        self.assertEqual(parsed["air_qvalue"], "41")
-        self.assertEqual(parsed["filter_status"], "ok")
-        self.assertGreater(parsed["filter_life_pct"], 90)
-
-    def test_replace_soon_and_replace_now_and_empty_hours(self) -> None:
-        soon = parse_winix_attributes({"A21": "5500"}, max_filter_hours=6480)
-        self.assertEqual(soon["filter_status"], "replace_soon")
-
-        now = parse_winix_attributes({"A21": "6200"}, max_filter_hours=6480)
-        self.assertEqual(now["filter_status"], "replace_now")
-
-        empty = parse_winix_attributes({"A21": ""})
-        self.assertIsNone(empty["filter_life_pct"])
-        self.assertEqual(empty["filter_status"], "unknown")
 
 
 class TestDysonRegression(unittest.TestCase):
@@ -159,39 +126,7 @@ class TestDysonRegression(unittest.TestCase):
             self.assertFalse(svc.is_configured())
 
 
-class TestStocksMarketStateRegression(unittest.TestCase):
-    def _mock_ny_now(self, dt_ny: datetime):
-        class FixedDateTime(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return dt_ny.astimezone(tz) if tz else dt_ny.replace(tzinfo=None)
-
-        return patch("app.stocks_service.datetime", FixedDateTime)
-
-    def test_holiday_and_weekend_always_closed(self) -> None:
-        ny = ZoneInfo("America/New_York")
-        # Christmas 2026 (Friday) at 11:00 AM ET -> Closed
-        with self._mock_ny_now(datetime(2026, 12, 25, 11, 0, tzinfo=ny)):
-            self.assertEqual(compute_us_market_state(), "Closed")
-        # Saturday at 11:00 AM ET -> Closed
-        with self._mock_ny_now(datetime(2026, 12, 26, 11, 0, tzinfo=ny)):
-            self.assertEqual(compute_us_market_state(), "Closed")
-
-    def test_regular_open_and_stale_early_close_guard(self) -> None:
-        ny = ZoneInfo("America/New_York")
-        open_dt = datetime(2026, 12, 28, 11, 0, tzinfo=ny)  # Monday 11 AM ET
-        fresh_ts = int(open_dt.timestamp()) - 120
-        stale_ts = int(open_dt.timestamp()) - 3600  # 60m old -> early close guard
-
-        with self._mock_ny_now(open_dt):
-            self.assertEqual(compute_us_market_state(fresh_ts), "Open")
-            self.assertEqual(compute_us_market_state(stale_ts), "Closed")
-
-        with self._mock_ny_now(datetime(2026, 12, 28, 8, 30, tzinfo=ny)):
-            self.assertEqual(compute_us_market_state(), "Pre-Market")
-        with self._mock_ny_now(datetime(2026, 12, 28, 17, 15, tzinfo=ny)):
-            self.assertEqual(compute_us_market_state(), "After Hours")
-
+class TestStocksCacheRegression(unittest.TestCase):
     def test_partial_ticker_failure_preserves_cached_quote(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg = Settings(cache_dir=td)
@@ -260,24 +195,9 @@ class TestPondDbAndMqttRegression(unittest.TestCase):
                 header = gz.read(16)
             self.assertTrue(header.startswith(b"SQLite format 3"))
 
-    def test_mqtt_ignores_empty_retained_clear_and_bad_json(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            db = HubDatabase(str(Path(td) / "hub.db"))
-            cfg = Settings(mqtt_enabled=False, db_path=str(Path(td) / "hub.db"))
-            worker = MQTTWorker(cfg, db, AsyncMock())
-
-            # Empty 0-byte retained clear should not log a warning or insert anything
-            with self.assertNoLogs("hub.mqtt", level="WARNING"):
-                worker._on_message(None, None, SimpleNamespace(topic=TOPIC_TELEMETRY, payload=b""))
-                worker._on_message(None, None, SimpleNamespace(topic=TOPIC_HEALTH, payload=b""))
-
-            # Malformed JSON should not raise
-            worker._on_message(None, None, SimpleNamespace(topic=TOPIC_TELEMETRY, payload=b"{bad"))
-            self.assertEqual(db.get_latest_pond_state(30)["effective_status"], "no_data")
-
 
 class TestCommuteAndWeatherResilience(unittest.TestCase):
-    def test_commute_window_and_partial_failure_cache_preservation(self) -> None:
+    def test_commute_failures_keep_the_last_good_times(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             commute_yaml = Path(td) / "commute.yaml"
             commute_yaml.write_text(
@@ -310,6 +230,10 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
             by_id = {r["id"]: r for r in out["routes"]}
             self.assertEqual(by_id["school"]["duration_min"], 7)  # preserved from cache
             self.assertEqual(by_id["office"]["duration_min"], 15)  # updated
+
+            with patch.object(svc, "_fetch_osrm_route", side_effect=RuntimeError("network down")):
+                out = asyncio.run(svc.refresh(force_live=False, source="auto"))
+            self.assertEqual([r["duration_min"] for r in out["routes"]], [7, 15])  # every route failed: all kept
 
     def test_commute_tomtom_live_traffic_parsing(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -357,13 +281,6 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
             self.assertEqual(r0["traffic_delay_min"], 6)
 
     def test_commute_live_traffic_schedule_and_us_holidays(self) -> None:
-        from datetime import date
-
-        self.assertTrue(is_us_federal_holiday(date(2026, 12, 25)))  # Christmas Day (Fri)
-        self.assertTrue(is_us_federal_holiday(date(2026, 7, 3)))    # Observed July 4 (Fri)
-        self.assertTrue(is_us_federal_holiday(date(2026, 11, 26)))  # Thanksgiving (4th Thu)
-        self.assertFalse(is_us_federal_holiday(date(2026, 12, 29))) # Regular Tuesday
-
         tz = ZoneInfo("America/Los_Angeles")
         with tempfile.TemporaryDirectory() as td:
             svc = CommuteService(Settings(cache_dir=td, timezone="America/Los_Angeles"))
@@ -477,12 +394,7 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
             self.assertEqual(r1["routes"][0]["duration_min"], 10)
             self.assertEqual(r2["routes"][0]["duration_min"], 10)
 
-    def test_cardinal_directions_and_weather_secondary_fallback(self) -> None:
-        self.assertEqual(_deg_to_cardinal(0), "N")
-        self.assertEqual(_deg_to_cardinal(135), "SE")
-        self.assertEqual(_deg_to_cardinal(359), "N")
-        self.assertEqual(_deg_to_cardinal(None), "")
-
+    def test_weather_outage_keeps_the_second_city_and_air_quality(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg = Settings(cache_dir=td)
             svc = WeatherService(cfg)
@@ -525,76 +437,6 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
             self.assertEqual(out["hourly_uv_temp"][0]["label"], "Partly Cloudy")
             self.assertEqual(out["hourly_uv_temp"][0]["wind"], 6.4)
             self.assertEqual(out["hourly_uv_temp"][1]["wind"], 11.8)
-
-
-class TestWyzePlugRegression(unittest.TestCase):
-    def test_unconfigured_and_mocked_power_cycle(self) -> None:
-        cfg_empty = Settings(wyze_email="", wyze_password="", wyze_key_id="", wyze_api_key="")
-        svc_empty = WyzePlugService(cfg_empty)
-        self.assertFalse(svc_empty.is_configured())
-        res_empty = asyncio.run(svc_empty.set_power(True))
-        self.assertFalse(res_empty["configured"])
-        self.assertIsNotNone(res_empty["error"])
-
-        cfg_ok = Settings(
-            wyze_email="demo@example.com",
-            wyze_password="secret",
-            wyze_key_id="kid",
-            wyze_api_key="akey",
-            wyze_plug_name="iPad Plug",
-        )
-        svc = WyzePlugService(cfg_ok)
-        with patch.object(
-            svc,
-            "_set_power_sync",
-            side_effect=lambda on: {"plug_name": "iPad Plug", "is_on": on, "is_online": True},
-        ):
-            r_on = asyncio.run(svc.set_power(True, battery_pct=39, source="shortcut"))
-            self.assertTrue(r_on["is_on"])
-            self.assertEqual(r_on["battery_pct"], 39)
-            self.assertIsNone(r_on["error"])
-
-            r_off = asyncio.run(svc.set_power(False, battery_pct=71, source="shortcut"))
-            self.assertFalse(r_off["is_on"])
-            self.assertEqual(r_off["battery_pct"], 71)
-            self.assertIsNone(r_off["error"])
-
-
-class TestStaticAssetsAndLogHygiene(unittest.TestCase):
-    def test_static_files_balanced_and_expected_markers(self) -> None:
-        static_dir = HUB_DIR / "app" / "static"
-        css_files = ("css/base.css", "css/family.css", "css/around.css", "css/ops.css")
-        js_files = (
-            "js/core.js",
-            "js/weather-chart.js",
-            "js/around.js",
-            "js/family.js",
-            "js/ops.js",
-            "js/app.js",
-        )
-        for rel in ("index.html", "manifest.json", *css_files, *js_files):
-            self.assertTrue((static_dir / rel).exists(), f"Missing static asset: {rel}")
-
-        css_parts = []
-        for rel in css_files:
-            part = (static_dir / rel).read_text(encoding="utf-8")
-            self.assertEqual(part.count("{"), part.count("}"), f"Unbalanced braces in {rel}")
-            self.assertNotIn("@keyframes", part, f"Unexpected CSS animation in {rel}")
-            css_parts.append(part)
-        css = "\n".join(css_parts)
-        self.assertIn("grid-template-rows: minmax(0, 1.32fr) minmax(0, 1fr);", css)
-
-        js = "\n".join((static_dir / rel).read_text(encoding="utf-8") for rel in js_files)
-        self.assertIn("getMoonPhaseInfo", js)
-        self.assertIn("renderMoonSvg", js)
-        self.assertIn("WxGrad_rain", js)
-        self.assertIn("WxGrad_fog", js)
-        self.assertIn("TBD · Placeholder", js)
-        self.assertIn("function escapeHtml(", js)
-
-        # Ensure httpx logger is silenced so private .ics URLs never leak in logs
-        import app.main  # noqa: F401
-        self.assertGreaterEqual(logging.getLogger("httpx").level, logging.WARNING)
 
 
 if __name__ == "__main__":

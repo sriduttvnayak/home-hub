@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 HUB_DIR = Path(__file__).resolve().parents[1] / "hub"
@@ -19,7 +20,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.db import HubDatabase
 from app.main import app, settings as app_settings
-from app.mqtt_worker import MQTTWorker, TOPIC_TELEMETRY
+from app.mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 
 
 class TestSecurityAndInputValidation(unittest.TestCase):
@@ -76,20 +77,21 @@ class TestSecurityAndInputValidation(unittest.TestCase):
             self.assertEqual(state["telemetry"]["device_id"], untrusted)
             self.assertEqual(len(db.get_pond_history(hours=24)), 1)
 
-    def test_mqtt_rejects_non_object_json_payloads(self) -> None:
+    def test_mqtt_ignores_empty_and_malformed_payloads(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db = HubDatabase(str(Path(td) / "mqtt.db"))
-            cfg = Settings(cache_dir=td, mqtt_enabled=False)
-            worker = MQTTWorker(cfg, db, lambda msg: None)
+            worker = MQTTWorker(Settings(cache_dir=td, mqtt_enabled=False), db, lambda msg: None)
 
-            class FakeMsg:
-                def __init__(self, topic: str, payload: bytes) -> None:
-                    self.topic = topic
-                    self.payload = payload
+            def deliver(topic: str, payload: bytes) -> None:
+                worker._on_message(None, None, SimpleNamespace(topic=topic, payload=payload))
 
+            with self.assertNoLogs("hub.mqtt", level="WARNING"):  # an empty message only clears a retained one
+                deliver(TOPIC_TELEMETRY, b"")
+                deliver(TOPIC_HEALTH, b"")
             for raw in (b"[]", b'"text"', b"123", b"null", b"{bad"):
-                worker._on_message(None, None, FakeMsg(TOPIC_TELEMETRY, raw))
+                deliver(TOPIC_TELEMETRY, raw)
             self.assertEqual(db.get_pond_history(hours=24), [])
+            self.assertEqual(db.get_latest_pond_state(30)["effective_status"], "no_data")
 
     def test_api_endpoints_never_leak_secrets(self) -> None:
         client = TestClient(app)

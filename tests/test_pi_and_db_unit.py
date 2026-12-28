@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import gzip
 import math
+import os
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,7 +54,7 @@ class TestDbAndSimUnit(unittest.TestCase):
         series = generate_seed_series(hours=6, interval_minutes=60)
         self.assertGreaterEqual(len(series), 5)
 
-    def test_db_wal_roundtrip_and_backup(self) -> None:
+    def test_db_roundtrip_backup_and_pruning(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db_path = Path(td) / "test.db"
             db = HubDatabase(str(db_path))
@@ -87,6 +89,20 @@ class TestDbAndSimUnit(unittest.TestCase):
             with gzip.open(backup_path, "rb") as gz:
                 header = gz.read(16)
             self.assertTrue(header.startswith(b"SQLite format 3"))
+
+        with tempfile.TemporaryDirectory() as td:
+            db = HubDatabase(str(Path(td) / "prune.db"))
+            bdir = Path(td) / "backups"
+            bdir.mkdir()
+            stale = bdir / "hub-2020-01-01.db.gz"
+            with gzip.open(stale, "wb") as gz:
+                gz.write(b"old")
+            old_ts = time.time() - (20 * 86400)
+            os.utime(stale, (old_ts, old_ts))
+
+            fresh = db.backup_database(str(bdir), keep_days=14)
+            self.assertTrue(fresh.exists())
+            self.assertFalse(stale.exists())
 
 
 class TestNightQuietHoursUnit(unittest.TestCase):

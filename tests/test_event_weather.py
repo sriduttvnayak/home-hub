@@ -139,13 +139,12 @@ class TestEventWeather(unittest.TestCase):
         w = self._annotate(("Paris, France", "2026-12-28"))[0]["weather"]
         self.assertEqual((w["temps"], w["rain_pct"]), ([40, 60], None))
 
-    def test_nearby_unknown_and_too_distant_events_show_nothing(self) -> None:
+    def test_only_events_away_from_home_get_weather(self) -> None:
         evs = self._annotate(("9 Hill St, San Francisco, CA 94110", "2026-12-28"), ("Library", "2026-12-28"),
                              ("Backyard", "2026-12-28"), ("", "2026-12-28"), ("Paris, France", "2027-01-20"),
                              ("Paris, France", "2026-12-31", 23, 26))
         self.assertFalse(any("weather" in e for e in evs))
 
-    def test_neighbouring_city_gets_weather(self) -> None:
         self.assertIn("weather", self._annotate(("9 Lake Ave, Oakland, CA 94601", "2026-12-28", 9, 10))[0])
 
     def test_only_the_city_leaves_the_house(self) -> None:

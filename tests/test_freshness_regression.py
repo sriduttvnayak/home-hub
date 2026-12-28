@@ -26,7 +26,7 @@ from app.calendar_service import CalendarService, _parse_ics_bytes
 from app.commute_service import CommuteService
 from app.config import CalendarSource, Settings
 from app.db import HubDatabase
-from app.stocks_service import StocksService, compute_us_market_state
+from app.stocks_service import StocksService
 from app.winix_service import WinixService
 
 _RealAsyncClient = httpx.AsyncClient
@@ -127,20 +127,17 @@ class TestMultiDayEvents(unittest.TestCase):
         )
         return [(e["date"][-2:], e["start_iso"][11:16], e["end_iso"][11:16], e["all_day"]) for e in evs]
 
-    def test_trip_appears_on_every_day(self) -> None:
+    def test_trips_and_overnight_events_land_on_the_right_days(self) -> None:
         self.assertEqual(
             self._days("20260710T170000", "20260712T100000"),
             [("10", "17:00", "00:00", False), ("11", "00:00", "23:59", True), ("12", "00:00", "10:00", False)],
         )
 
-    def test_trip_already_underway_shows_remaining_days_only(self) -> None:
         days = self._days("20260628T170000", "20260702T100000")
         self.assertEqual([d[0] for d in days], ["01", "02"])
 
-    def test_trip_ending_at_midnight_does_not_touch_that_day(self) -> None:
         self.assertEqual([d[0] for d in self._days("20260710T170000", "20260712T000000")], ["10", "11"])
 
-    def test_overnight_event_stays_a_single_card(self) -> None:
         self.assertEqual(self._days("20260710T230000", "20260711T070000"), [("10", "23:00", "07:00", False)])
 
 
@@ -156,7 +153,13 @@ class TestPondRealVersusSim(unittest.TestCase):
         )
         self.db.insert_health({"ts_utc": _utc(1), "sim_mode": True, "status": "safe_mode"})
 
-    def test_sim_never_hides_real_hardware(self) -> None:
+    def test_sim_shows_alone_but_never_hides_real_hardware(self) -> None:
+        self._sim()
+        state = self.db.get_latest_pond_state()
+        self.assertTrue(state["sim_mode"])
+        self.assertEqual(state["effective_status"], "safe_mode")
+        self.assertEqual(len(self.db.get_pond_history()), 1)
+
         self.db.insert_telemetry({"ts_utc": _utc(3), "metrics": {"ph": 7.1}})
         self.db.insert_health({"ts_utc": _utc(3), "status": "online"})
         self._sim()
@@ -166,17 +169,11 @@ class TestPondRealVersusSim(unittest.TestCase):
         self.assertEqual(state["telemetry"]["metrics"]["ph"], 7.1)
         self.assertEqual(state["samples_24h"], 1)
         self.assertEqual([p["ph"] for p in self.db.get_pond_history()], [7.1])
-        self.assertEqual(len(self.db.get_pond_history(include_sim=True)), 2)
-
-    def test_sim_still_works_without_hardware(self) -> None:
-        self._sim()
-        state = self.db.get_latest_pond_state()
-        self.assertTrue(state["sim_mode"])
-        self.assertEqual(state["effective_status"], "safe_mode")
-        self.assertEqual(len(self.db.get_pond_history()), 1)
+        self.assertEqual(len(self.db.get_pond_history(include_sim=True)), 3)
 
     def test_last_will_with_connect_time_timestamp_marks_offline(self) -> None:
         self.db.insert_health({"ts_utc": _utc(60), "status": "online"})
+        self.assertEqual(self.db.get_latest_pond_state()["effective_status"], "stale")
         self.db.insert_health({"ts_utc": _utc(1), "status": "online"})
         self.db.insert_health({"ts_utc": _utc(60), "status": "offline"})
         self.assertEqual(self.db.get_latest_pond_state()["effective_status"], "offline")
@@ -404,24 +401,6 @@ class TestStocksOnlyWhileMarketMoves(unittest.TestCase):
     def _needs(self, svc: StocksService, *when: int) -> bool:
         return svc.needs_refresh(datetime(*when, tzinfo=self.NY))
 
-    def test_overnight_session_label_follows_the_next_trade_date(self) -> None:
-        for when, expected in (
-            ((2026, 12, 27, 20, 59), "Closed"),     # Sunday, before the week opens
-            ((2026, 12, 27, 21, 0), "Overnight"),
-            ((2026, 12, 28, 3, 59), "Overnight"),
-            ((2026, 12, 28, 4, 0), "Pre-Market"),
-            ((2026, 12, 28, 20, 30), "Closed"),     # maintenance pause
-            ((2026, 12, 28, 21, 0), "Overnight"),
-            ((2026, 12, 24, 22, 0), "Closed"),      # next day is Christmas
-            ((2026, 12, 25, 1, 0), "Closed"),
-            ((2027, 1, 18, 21, 0), "Overnight"),    # holiday evening, Tuesday's trade date
-            ((2026, 12, 26, 1, 0), "Closed"),       # Saturday
-        ):
-            fixed = datetime(*when, tzinfo=self.NY)
-            clock = type("FixedDT", (datetime,), {"now": classmethod(lambda cls, tz=None, _f=fixed: _f.astimezone(tz))})
-            with self.subTest(when), patch("app.stocks_service.datetime", clock):
-                self.assertEqual(compute_us_market_state(), expected)
-
     def test_polls_through_the_session_and_once_after_the_close(self) -> None:
         svc = self._synced(2026, 12, 28, 9, 0)  # Monday, before the open
         self.assertFalse(self._needs(svc, 2026, 12, 28, 9, 29))
@@ -432,13 +411,12 @@ class TestStocksOnlyWhileMarketMoves(unittest.TestCase):
         self.assertFalse(self._needs(done, 2026, 12, 28, 18, 0))
         self.assertFalse(self._needs(done, 2026, 12, 29, 8, 0))
 
-    def test_weekend_and_holiday_need_no_fetch_after_the_last_close(self) -> None:
+    def test_weekend_holiday_and_missed_close(self) -> None:
         svc = self._synced(2026, 12, 24, 16, 25)  # Thursday; Friday is Christmas
         for day in (25, 26, 27):
             self.assertFalse(self._needs(svc, 2026, 12, day, 11, 0))
         self.assertTrue(self._needs(svc, 2026, 12, 28, 9, 30))
 
-    def test_missed_close_is_caught_up_on_the_weekend(self) -> None:
         self.assertTrue(self._needs(self._synced(2026, 12, 23, 12, 0), 2026, 12, 26, 11, 0))
 
     def test_failed_ticker_retries_every_half_hour(self) -> None:
@@ -487,11 +465,8 @@ class TestWinixDeviceListReuse(unittest.TestCase):
         self.clock += 24 * 3600
         self._refresh()
         self.assertEqual(self.sign_ins, 2)
-
-    def test_manual_refresh_finds_new_devices(self) -> None:
-        self._refresh()
-        self._refresh(rediscover=True)
-        self.assertEqual(self.sign_ins, 2)
+        self._refresh(rediscover=True)  # the refresh button finds new devices
+        self.assertEqual(self.sign_ins, 3)
 
     def test_unreachable_device_rechecks_the_list_hourly(self) -> None:
         self.status = 500

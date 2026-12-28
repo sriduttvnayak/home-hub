@@ -21,19 +21,17 @@ class TestUsabilityAndAccessibility(unittest.TestCase):
             has_aria = "aria-label=" in attrs
             self.assertTrue(plain or has_aria, f"Unlabeled button found: attrs={attrs!r}")
 
-    def test_tabs_have_proper_aria_roles(self) -> None:
+    def test_roles_alerts_and_frame_titles(self) -> None:
         html = self._html()
         self.assertIn('role="tablist"', html)
         self.assertGreaterEqual(html.count('role="tab"'), 3)
         self.assertGreaterEqual(html.count('role="tabpanel"'), 3)
         self.assertIn('aria-selected="true"', html)
 
-    def test_offline_banner_and_night_overlay_accessible(self) -> None:
         html = self._html()
         self.assertIn('role="alert"', html)
         self.assertIn('aria-label="Wake Display"', html)
 
-    def test_iframes_have_descriptive_titles(self) -> None:
         html = self._html()
         iframes = re.findall(r"<iframe([^>]*)>", html, flags=re.DOTALL | re.IGNORECASE)
         self.assertGreaterEqual(len(iframes), 1)
@@ -50,15 +48,6 @@ class TestUsabilityAndAccessibility(unittest.TestCase):
             hm = re.search(r"(?:min-)?height:\s*(\d+)px", m.group(1))
             self.assertIsNotNone(hm, f"Missing height for {selector}")
             self.assertGreaterEqual(int(hm.group(1)), min_px, f"{selector} too small for touch")
-
-    def test_minimalist_chart_readability_upgrades(self) -> None:
-        chart_js = (STATIC_DIR / "js/weather-chart.js").read_text(encoding="utf-8")
-        self.assertIn('paint-order="stroke"', chart_js)
-        self.assertIn("const showUvLayer = peakUv >= 1;", chart_js)
-        self.assertIn("activeRuns", chart_js)          # trimmed flat 0 UV baseline overnight
-        self.assertIn("temps.indexOf(peakTemp)", chart_js)  # de-duplicated High label
-        self.assertIn("temps.indexOf(minTemp)", chart_js)   # de-duplicated Low label
-        self.assertIn('stroke-width="1.6"', chart_js)       # thinner minimalist UV curve
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ from app.wyze_service import WyzePlugService, compute_key_expiry, is_auth_or_exp
 
 
 class TestWyzeKeyExpiryUnit(unittest.TestCase):
-    def test_expiry_lifecycle_thresholds(self) -> None:
+    def test_expiry_thresholds_and_bad_dates(self) -> None:
         # Created 2026-01-01 -> expires 2027-01-01 (365 days later)
         ok = compute_key_expiry("2026-01-01", today=date(2026, 6, 1))
         self.assertEqual(ok["key_expires_on"], "2027-01-01")
@@ -46,7 +46,6 @@ class TestWyzeKeyExpiryUnit(unittest.TestCase):
         self.assertLess(exp_past["key_days_remaining"], 0)
         self.assertEqual(exp_past["key_status"], "expired")
 
-    def test_expiry_empty_or_malformed_date(self) -> None:
         for bad in ("", "   ", "2026/01/01", "not-a-date"):
             res = compute_key_expiry(bad)
             self.assertIsNone(res["key_expires_on"])
@@ -73,7 +72,7 @@ class TestWyzeKeyExpiryUnit(unittest.TestCase):
         ):
             self.assertFalse(is_auth_or_expiry_error(RuntimeError(msg)), f"Should NOT hard-fail: {msg}")
 
-    def test_set_power_auth_expired_sets_flag_and_skips_retry(self) -> None:
+    def test_auth_errors_set_the_flag_without_a_retry(self) -> None:
         cfg = Settings(
             wyze_email="demo@example.com",
             wyze_password="secret",
@@ -97,7 +96,6 @@ class TestWyzeKeyExpiryUnit(unittest.TestCase):
         self.assertIn("developer-api-console.wyze.com", res["error"])
         self.assertEqual(res["key_status"], "expired")
 
-    def test_refresh_auth_expired_fails_gracefully(self) -> None:
         cfg = Settings(
             wyze_email="demo@example.com",
             wyze_password="secret",
@@ -212,7 +210,7 @@ class TestAllIntegrationsHealth(unittest.TestCase):
         for secret in ("SECRET_TOMTOM_123", "SECRET_GOOGLE_456", "SECRET_WINIX_PW", "SECRET_WYZE_KEY", "SECRET_WYZE_PW"):
             self.assertNotIn(secret, serialized)
 
-    def test_detects_expired_keys_and_auth_errors(self) -> None:
+    def test_detects_expired_and_expiring_keys(self) -> None:
         now = datetime(2026, 12, 26, 22, 0, tzinfo=timezone.utc)
         now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         data = self._healthy_inputs(now_iso)
@@ -229,7 +227,6 @@ class TestAllIntegrationsHealth(unittest.TestCase):
         self.assertEqual(by_svc["winix"]["status"], "error")
         self.assertEqual(by_svc["weather"]["status"], "warn")
 
-    def test_expiring_soon_wyze_sets_warn(self) -> None:
         now = datetime(2026, 12, 26, 22, 0, tzinfo=timezone.utc)
         now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         data = self._healthy_inputs(now_iso)

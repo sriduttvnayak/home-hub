@@ -28,7 +28,7 @@ class TestWeatherHelpers(unittest.TestCase):
         cases = [
             (0, "N"), (22.4, "N"), (22.6, "NE"), (45, "NE"),
             (90, "E"), (135, "SE"), (180, "S"), (225, "SW"),
-            (270, "W"), (315, "NW"), (337.5, "N"), (360, "N"),
+            (270, "W"), (315, "NW"), (337.5, "N"), (359, "N"), (360, "N"),
             (None, ""),
         ]
         for deg, expected in cases:
@@ -44,12 +44,22 @@ class TestWeatherHelpers(unittest.TestCase):
 
 
 class TestCalendarHelpers(unittest.TestCase):
-    def test_normalize_title(self) -> None:
+    def test_dedup_normalizes_titles_and_merges_shared(self) -> None:
         self.assertEqual(_normalize_title("  Dentist   Visit \t"), "dentist visit")
         self.assertEqual(_normalize_title(""), "")
         self.assertEqual(_normalize_title("FAMILY DINNER"), "family dinner")
 
-    def test_to_local_dt_variants(self) -> None:
+        raw = [
+            {"title": "Dinner", "date": "2026-12-26", "start_iso": "2026-12-26T18:00:00-08:00", "end_iso": "2026-12-26T19:00:00-08:00", "all_day": False, "location": "", "owner": "A", "color": "#111"},
+            {"title": " dinner ", "date": "2026-12-26", "start_iso": "2026-12-26T18:00:00-08:00", "end_iso": "2026-12-26T19:00:00-08:00", "all_day": False, "location": "Home", "owner": "B", "color": "#222"},
+            {"title": "Dinner", "date": "2026-12-27", "start_iso": "2026-12-27T18:00:00-08:00", "end_iso": "2026-12-27T19:00:00-08:00", "all_day": False, "location": "", "owner": "A", "color": "#111"},
+        ]
+        deduped = _deduplicate_events(raw)
+        self.assertEqual(len(deduped), 2)
+        owners = [o["name"] for o in deduped[0]["owners"]]
+        self.assertEqual(sorted(owners), ["A", "B"])
+
+    def test_local_time_conversion_and_dst(self) -> None:
         dt_naive, all_day = _to_local_dt(datetime(2026, 6, 15, 9, 30), PT)
         self.assertFalse(all_day)
         self.assertEqual(dt_naive.tzinfo, PT)
@@ -65,6 +75,22 @@ class TestCalendarHelpers(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             _to_local_dt("2026-06-15", PT)
+
+        # Winter UTC -> PST (UTC-8)
+        winter_utc = datetime(2026, 12, 26, 20, 0, tzinfo=timezone.utc)
+        pst, _ = _to_local_dt(winter_utc, ZoneInfo("America/Los_Angeles"))
+        self.assertEqual(pst.hour, 12)
+        self.assertEqual(pst.utcoffset().total_seconds(), -8 * 3600)
+
+        # Summer UTC -> PDT (UTC-7)
+        summer_utc = datetime(2026, 7, 15, 20, 0, tzinfo=timezone.utc)
+        pdt, _ = _to_local_dt(summer_utc, ZoneInfo("America/Los_Angeles"))
+        self.assertEqual(pdt.hour, 13)
+        self.assertEqual(pdt.utcoffset().total_seconds(), -7 * 3600)
+
+        # Half-hour offset timezone: Asia/Kolkata (UTC+5:30)
+        ist, _ = _to_local_dt(winter_utc, ZoneInfo("Asia/Kolkata"))
+        self.assertEqual((ist.hour, ist.minute), (1, 30))
 
     def test_parse_ics_recurring_and_missing_dtend(self) -> None:
         ics = b"""BEGIN:VCALENDAR
@@ -93,7 +119,6 @@ END:VCALENDAR"""
             self.assertTrue(ev["end_iso"])
             self.assertGreaterEqual(ev["end_iso"], ev["start_iso"])
 
-    def test_parse_ics_allday_missing_dtend_emits_one_day(self) -> None:
         ics = b"""BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//Test//EN
@@ -114,17 +139,6 @@ END:VCALENDAR"""
         self.assertEqual(len(events), 1)
         self.assertTrue(events[0]["all_day"])
         self.assertEqual(events[0]["date"], "2026-12-10")
-
-    def test_dedup_keeps_distinct_times_and_merges_shared(self) -> None:
-        raw = [
-            {"title": "Dinner", "date": "2026-12-26", "start_iso": "2026-12-26T18:00:00-08:00", "end_iso": "2026-12-26T19:00:00-08:00", "all_day": False, "location": "", "owner": "A", "color": "#111"},
-            {"title": " dinner ", "date": "2026-12-26", "start_iso": "2026-12-26T18:00:00-08:00", "end_iso": "2026-12-26T19:00:00-08:00", "all_day": False, "location": "Home", "owner": "B", "color": "#222"},
-            {"title": "Dinner", "date": "2026-12-27", "start_iso": "2026-12-27T18:00:00-08:00", "end_iso": "2026-12-27T19:00:00-08:00", "all_day": False, "location": "", "owner": "A", "color": "#111"},
-        ]
-        deduped = _deduplicate_events(raw)
-        self.assertEqual(len(deduped), 2)
-        owners = [o["name"] for o in deduped[0]["owners"]]
-        self.assertEqual(sorted(owners), ["A", "B"])
 
 
 if __name__ == "__main__":

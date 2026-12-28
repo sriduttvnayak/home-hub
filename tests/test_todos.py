@@ -38,11 +38,15 @@ class TodoCase(unittest.TestCase):
 
 
 class TestTodoService(TodoCase):
-    def test_four_owners_match_calendar_colors_and_stay_distinct(self) -> None:
+    def test_owners_colors_and_the_configured_theme(self) -> None:
         owners = self.svc.owners()
         self.assertEqual([o["name"] for o in owners], ["Ann", "Bob", "Cat", "Family"])
         self.assertEqual((owners[0]["color"], owners[3]["color"]), ("#facc15", "#38bdf8"))
         self.assertEqual(len({o["color"] for o in owners}), 4)
+
+        self.assertFalse(any(o["princess"] for o in self.svc.owners()))
+        self.svc.settings.todo_princess_owner = "cat"
+        self.assertEqual([o["name"] for o in self.svc.owners() if o["princess"]], ["Cat"])
 
     def test_add_complete_reopen_and_survive_restart(self) -> None:
         self.assertEqual(self.svc.add("bob", "  buy   milk "), "Added buy milk for Bob")
@@ -61,11 +65,6 @@ class TestTodoService(TodoCase):
         tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
         self.assertEqual(len(self._items("Ann")), 2)
         self.assertEqual([t["title"] for t in self._items("Ann", now=tomorrow)], ["still open"])
-
-    def test_only_the_configured_person_gets_the_princess_theme(self) -> None:
-        self.assertFalse(any(o["princess"] for o in self.svc.owners()))
-        self.svc.settings.todo_princess_owner = "cat"
-        self.assertEqual([o["name"] for o in self.svc.owners() if o["princess"]], ["Cat"])
 
     def test_bad_requests_are_explained(self) -> None:
         for owner, title in (("Zed", "x"), ("Ann", "   "), ("Ann", "x" * 141)):

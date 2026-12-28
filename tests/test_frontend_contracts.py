@@ -9,12 +9,31 @@ STATIC_DIR = Path(__file__).resolve().parents[1] / "hub" / "app" / "static"
 
 
 class TestFrontendContracts(unittest.TestCase):
-    def test_index_html_asset_references_exist(self) -> None:
+    def test_works_offline_and_on_ipad_safari(self) -> None:
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
         refs = re.findall(r'(?:href|src)="/static/([^"]+)"', html)
         self.assertGreaterEqual(len(refs), 5)
         for rel in refs:
             self.assertTrue((STATIC_DIR / rel).exists(), f"Missing asset referenced by index.html: {rel}")
+
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        ext_refs = re.findall(r'(?:href|src)="(https?://[^"]+)"', html, flags=re.IGNORECASE)
+        self.assertEqual(ext_refs, [], f"External CDN assets violate zero-CDN invariant: {ext_refs}")
+
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        for marker in (
+            'viewport-fit=cover',
+            'name="apple-mobile-web-app-capable" content="yes"',
+            'name="apple-mobile-web-app-status-bar-style"',
+            'rel="manifest" href="/manifest.json"',
+        ):
+            self.assertIn(marker, html, f"Missing iPadOS PWA meta tag: {marker}")
+
+        base_css = (STATIC_DIR / "css/base.css").read_text(encoding="utf-8")
+        self.assertIn("height: 100vh;", base_css)
+        self.assertIn("height: 100dvh;", base_css)
+        self.assertIn("-webkit-font-smoothing: antialiased;", base_css)
+        self.assertIn("-webkit-tap-highlight-color: transparent;", base_css)
 
     def test_es_module_imports_match_exports(self) -> None:
         js_dir = STATIC_DIR / "js"
@@ -48,7 +67,7 @@ class TestFrontendContracts(unittest.TestCase):
             self.assertEqual(txt.count("{"), txt.count("}"), f"Unbalanced braces in {p.name}")
             self.assertNotIn("@keyframes", txt, f"@keyframes forbidden for iPad power budget: {p.name}")
 
-    def test_power_saving_invariants_in_js(self) -> None:
+    def test_power_and_design_markers(self) -> None:
         app_js = (STATIC_DIR / "js/app.js").read_text(encoding="utf-8")
         self.assertIn("setInterval(tickClock, 60000)", app_js)
         self.assertNotIn("setInterval(tickClock, 1000)", app_js)
@@ -67,8 +86,20 @@ class TestFrontendContracts(unittest.TestCase):
         around_css = (STATIC_DIR / "css/around.css").read_text(encoding="utf-8")
         self.assertIn("width: 6px;", around_css)
         self.assertIn("height: 6px;", around_css)
+        self.assertIn("grid-template-rows: minmax(0, 1.32fr) minmax(0, 1fr);", around_css)
+        js = "\n".join(p.read_text(encoding="utf-8") for p in sorted((STATIC_DIR / "js").glob("*.js")))
+        for marker in ("getMoonPhaseInfo", "renderMoonSvg", "WxGrad_rain", "WxGrad_fog", "TBD · Placeholder", "function escapeHtml("):
+            self.assertIn(marker, js)
         family_css = (STATIC_DIR / "css/family.css").read_text(encoding="utf-8")
         self.assertNotIn("border: 1px solid rgba(255, 255, 255, 0.06);", family_css)
+
+        chart_js = (STATIC_DIR / "js/weather-chart.js").read_text(encoding="utf-8")
+        self.assertIn('paint-order="stroke"', chart_js)
+        self.assertIn("const showUvLayer = peakUv >= 1;", chart_js)
+        self.assertIn("activeRuns", chart_js)          # trimmed flat 0 UV baseline overnight
+        self.assertIn("temps.indexOf(peakTemp)", chart_js)  # de-duplicated High label
+        self.assertIn("temps.indexOf(minTemp)", chart_js)   # de-duplicated Low label
+        self.assertIn('stroke-width="1.6"', chart_js)       # thinner minimalist UV curve
 
 
 if __name__ == "__main__":

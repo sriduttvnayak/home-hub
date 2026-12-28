@@ -49,7 +49,7 @@ class TestSystemAndE2E(unittest.TestCase):
             elif path.endswith(".js"):
                 self.assertIn("javascript", r.headers.get("content-type", ""))
 
-    def test_e2e_websocket_init_snapshot(self) -> None:
+    def test_e2e_first_load_payloads(self) -> None:
         client = TestClient(hub_main.app)
         with client.websocket_connect("/ws") as ws:
             msg = ws.receive_json()
@@ -58,8 +58,30 @@ class TestSystemAndE2E(unittest.TestCase):
         for key in (
             "calendar", "weather", "winix",
             "dyson", "stocks", "commute", "plug", "pond",
+            "todos", "routine",
         ):
             self.assertIn(key, data, f"Missing key in WS snapshot data: {key}")
+
+        client = TestClient(hub_main.app)
+        resp = client.get("/api/integrations/health")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn(data["overall_status"], ("ok", "warn", "error"))
+        self.assertEqual(data["summary"]["total"], 7)
+        names = {s["service"] for s in data["services"]}
+        self.assertEqual(names, {"weather", "calendar", "stocks", "commute", "winix", "dyson", "wyze"})
+        # Ensure JSON is strictly serializable and contains no raw key fields
+        blob = json.dumps(data)
+        self.assertNotIn("wyze_password", blob)
+        self.assertNotIn("tomtom_api_key", blob)
+
+        client = TestClient(hub_main.app)
+        resp = client.get("/api/commute")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        for key in ("configured", "active_window", "routes"):
+            self.assertIn(key, data)
+        self.assertIsInstance(data["routes"], list)
 
     def test_e2e_pond_simulate_history_fault_separation_and_cleanup(self) -> None:
         client = TestClient(hub_main.app)
@@ -106,6 +128,8 @@ class TestSystemAndE2E(unittest.TestCase):
             self.assertEqual(r_on.status_code, 200)
             self.assertTrue(r_on.json()["is_on"])
             self.assertEqual(r_on.json()["battery_pct"], 40)
+            self.assertEqual(r_on.json()["result"], "ok")
+            self.assertIsNone(r_on.json()["error"])
 
             st = client.get("/api/plug/status")
             self.assertEqual(st.status_code, 200)
@@ -115,29 +139,8 @@ class TestSystemAndE2E(unittest.TestCase):
             self.assertEqual(r_off.status_code, 200)
             self.assertFalse(r_off.json()["is_on"])
             self.assertEqual(r_off.json()["battery_pct"], 70)
-
-    def test_e2e_integrations_health_schema(self) -> None:
-        client = TestClient(hub_main.app)
-        resp = client.get("/api/integrations/health")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertIn(data["overall_status"], ("ok", "warn", "error"))
-        self.assertEqual(data["summary"]["total"], 7)
-        names = {s["service"] for s in data["services"]}
-        self.assertEqual(names, {"weather", "calendar", "stocks", "commute", "winix", "dyson", "wyze"})
-        # Ensure JSON is strictly serializable and contains no raw key fields
-        blob = json.dumps(data)
-        self.assertNotIn("wyze_password", blob)
-        self.assertNotIn("tomtom_api_key", blob)
-
-    def test_e2e_commute_get_structure(self) -> None:
-        client = TestClient(hub_main.app)
-        resp = client.get("/api/commute")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        for key in ("configured", "active_window", "routes"):
-            self.assertIn(key, data)
-        self.assertIsInstance(data["routes"], list)
+            self.assertEqual(r_off.json()["result"], "ok")
+            self.assertIsNone(r_off.json()["error"])
 
 
 if __name__ == "__main__":

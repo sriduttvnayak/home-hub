@@ -249,13 +249,6 @@ class TestPlugSwitchResponse(unittest.TestCase):
         with patch.object(svc, "_set_power_sync", side_effect=switch), patch.object(main, "wyze_service", svc):
             return TestClient(main.app).post(path)  # no lifespan: background loops stay off
 
-    def test_success_reports_ok(self) -> None:
-        for path, is_on in (("/api/plug/on", True), ("/api/plug/off", False)):
-            res = self._post(path)
-            self.assertEqual(res.status_code, 200)
-            self.assertEqual(res.json()["result"], "ok")
-            self.assertIs(res.json()["is_on"], is_on)
-
     def test_failure_is_not_reported_as_success(self) -> None:
         for path, word in (("/api/plug/on", "ON"), ("/api/plug/off", "OFF")):
             res = self._post(path, failure=RuntimeError("Wyze is down"))
@@ -264,13 +257,14 @@ class TestPlugSwitchResponse(unittest.TestCase):
             self.assertEqual(res.json()["message"], f"Plug did not turn {word}: Wyze is down")
             self.assertIn("is_on", res.json())  # dashboard still renders the plug state
 
-    def test_error_without_a_message_still_counts_as_failure(self) -> None:
         self.assertEqual(self._post("/api/plug/on", failure=TimeoutError()).json()["result"], "failed")
 
     def test_unconfigured_plug_reports_failure(self) -> None:
         res = self._post("/api/plug/on", configured=False)
         self.assertEqual(res.status_code, 503)
         self.assertEqual(res.json()["result"], "failed")
+        self.assertFalse(res.json()["configured"])
+        self.assertTrue(res.json()["error"])
 
 
 class TestWyzeSavedSession(unittest.TestCase):
@@ -312,9 +306,13 @@ class TestWyzeSavedSession(unittest.TestCase):
         with patch("wyze_sdk.Client", FakeClient):
             return asyncio.run(run())
 
-    def test_restarts_reuse_one_login(self) -> None:
+    def test_restarts_and_wrong_names_reuse_one_login(self) -> None:
         for _ in range(4):
             self.assertIs(self._status()["is_on"], True)
+        self.assertEqual(self.logins, 1)
+
+        self._status()
+        self.assertIn("No plug named", self._status(wyze_plug_name="Typo")["error"])
         self.assertEqual(self.logins, 1)
 
     def test_session_file_is_private_and_holds_no_credentials(self) -> None:
@@ -344,11 +342,6 @@ class TestWyzeSavedSession(unittest.TestCase):
             self.assertIsNotNone(self._status()["error"])
         self.failure = None
         self.assertIs(self._status()["is_on"], True)
-        self.assertEqual(self.logins, 1)
-
-    def test_wrong_plug_name_does_not_log_in_again(self) -> None:
-        self._status()
-        self.assertIn("No plug named", self._status(wyze_plug_name="Typo")["error"])
         self.assertEqual(self.logins, 1)
 
     def test_changed_credentials_or_corrupt_file_start_a_new_session(self) -> None:
@@ -442,11 +435,10 @@ class TestPlugStateRecheck(unittest.TestCase):
             )
             self.assertIs(svc._refresh_status_sync()["is_on"], bool(value))
 
-    def test_respects_night_mode_but_checks_once_after_restart(self) -> None:
+    def test_skips_at_night_and_after_rejected_logins(self) -> None:
         self.assertEqual(self._run_loop_once({"is_on": True}, False, poll_allowed=False)[2], 0)
         self.assertEqual(self._run_loop_once({"is_on": None}, False, poll_allowed=False)[2], 1)
 
-    def test_does_not_repeat_rejected_logins(self) -> None:
         self.assertEqual(self._run_loop_once({"is_on": None, "auth_expired": True}, False)[2], 0)
 
 

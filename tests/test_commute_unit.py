@@ -27,7 +27,7 @@ PT = ZoneInfo("America/Los_Angeles")
 
 
 class TestUsFederalHolidays(unittest.TestCase):
-    def test_2026_core_holidays(self) -> None:
+    def test_federal_and_observed_holidays(self) -> None:
         h = _us_federal_holidays(2026)
         for d in (
             date(2026, 1, 1),   # New Year's Day
@@ -45,13 +45,13 @@ class TestUsFederalHolidays(unittest.TestCase):
         ):
             self.assertIn(d, h, f"Missing 2026 holiday: {d}")
 
-    def test_sunday_holiday_observed_monday(self) -> None:
+        self.assertFalse(is_us_federal_holiday(date(2026, 12, 29)))  # a regular Tuesday
+
         # July 4, 2027 is a Sunday -> observed Monday July 5
         self.assertTrue(is_us_federal_holiday(date(2027, 7, 4)))
         self.assertTrue(is_us_federal_holiday(date(2027, 7, 5)))
         self.assertFalse(is_us_federal_holiday(date(2027, 7, 6)))
 
-    def test_dec_31_observed_when_next_nyd_is_saturday(self) -> None:
         # Jan 1, 2028 is a Saturday -> Dec 31, 2027 is observed
         self.assertTrue(is_us_federal_holiday(date(2027, 12, 31)))
         # Jan 1, 2027 is a Friday -> Dec 31, 2026 is NOT a federal holiday
@@ -59,14 +59,13 @@ class TestUsFederalHolidays(unittest.TestCase):
 
 
 class TestTimeWindowsAndSchedules(unittest.TestCase):
-    def test_parse_time_window_valid_and_invalid(self) -> None:
+    def test_time_windows(self) -> None:
         self.assertEqual(_parse_time_window("07:00-10:00"), (420, 600))
         self.assertEqual(_parse_time_window(" 08:30 - 20:30 "), (510, 1230))
         self.assertEqual(_parse_time_window("00:00-23:59"), (0, 1439))
         for bad in ("", "0700-1000", "bad", None, "25:00"):
             self.assertIsNone(_parse_time_window(bad))  # type: ignore[arg-type]
 
-    def test_in_windows_single_and_multiple(self) -> None:
         self.assertTrue(_in_windows(420, "07:00-10:00"))
         self.assertTrue(_in_windows(600, "07:00-10:00"))
         self.assertFalse(_in_windows(601, "07:00-10:00"))
@@ -74,7 +73,7 @@ class TestTimeWindowsAndSchedules(unittest.TestCase):
         self.assertFalse(_in_windows(700, ["07:00-09:00", "16:00-18:00"]))
         self.assertFalse(_in_windows(500, None))
 
-    def test_exclude_days_case_and_full_name_insensitive(self) -> None:
+    def test_excluded_days_and_missing_schedule(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             svc = CommuteService(Settings(cache_dir=td, timezone="America/Los_Angeles"))
             dest = {
@@ -88,14 +87,13 @@ class TestTimeWindowsAndSchedules(unittest.TestCase):
             self.assertFalse(svc.should_use_live_traffic(dest, datetime(2026, 12, 16, 8, 0, tzinfo=PT)))  # Wed
             self.assertTrue(svc.should_use_live_traffic(dest, datetime(2026, 12, 17, 8, 0, tzinfo=PT)))   # Thu
 
-    def test_no_schedule_defaults_to_live(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             svc = CommuteService(Settings(cache_dir=td, timezone="America/Los_Angeles"))
             self.assertTrue(svc.should_use_live_traffic({"id": "any"}, datetime(2026, 12, 26, 3, 0, tzinfo=PT)))
 
 
 class TestCommuteCachingAndCooldown(unittest.TestCase):
-    def test_is_stale_thresholds(self) -> None:
+    def test_staleness_and_manual_cooldown(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             svc = CommuteService(Settings(cache_dir=td))
             self.assertTrue(svc.is_stale(900))
@@ -106,7 +104,6 @@ class TestCommuteCachingAndCooldown(unittest.TestCase):
             svc._latest["synced_at_utc"] = old.strftime("%Y-%m-%dT%H:%M:%SZ")
             self.assertTrue(svc.is_stale(900))
 
-    def test_manual_cooldown_remaining(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             svc = CommuteService(Settings(cache_dir=td))
             self.assertEqual(svc.manual_cooldown_remaining(60), 0.0)
@@ -138,22 +135,6 @@ class TestCommuteCachingAndCooldown(unittest.TestCase):
             origin = {"lat": 37.26, "lon": -121.92}
             dest = {"id": "x", "name": "X", "lat": 37.33, "lon": -121.89}
 
-            async def _classify(dur_s: int, base_s: int, delay_s: int) -> str:
-                class FakeResp:
-                    def raise_for_status(self):
-                        pass
-
-                    def json(self):
-                        return {"routes": [{"summary": {"lengthInMeters": 5000, "travelTimeInSeconds": dur_s, "noTrafficTravelTimeInSeconds": base_s, "trafficDelayInSeconds": delay_s}}]}
-
-                async def fake_get(self_client, url, params=None):
-                    return FakeResp()
-
-                with patch("httpx.AsyncClient.get", new=fake_get):
-                    res = await svc._fetch_tomtom_route(None, origin, dest, "k")  # type: ignore[arg-type]
-                return res["traffic"]
-
-            # Test via real AsyncClient context
             import httpx
 
             async def _run_all():
