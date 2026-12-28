@@ -1,5 +1,6 @@
 /* Which 3D picture each routine step uses. The pictures live in pictures/, one file each; their shared parts are in routine-kit.js.
-   Each maker returns { group, tick(p) }: p runs 0..1 through one short show, and 0 and 1 are the same resting pose. */
+   Each maker returns { group, tick(p, done, justDone) }: p runs 0..1 through one short show, and 0 and 1 are the same resting pose.
+   Most ignore the other two: `done` is whether the step is finished, `justDone` whether this show is for finishing it. */
 import potty from "./pictures/potty.js";
 import teeth from "./pictures/teeth.js";
 import combHair from "./pictures/hair.js";

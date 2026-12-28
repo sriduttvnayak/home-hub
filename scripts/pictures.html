@@ -36,12 +36,13 @@
     cell.append(canvas, label);
     sheet.append(cell);
     stage.add(id, canvas);
+    stage.setDone(id, ask.has("done"));
     const a = performance.now();
     stage.resize();
     while (queue.length) { tick(); now += 40; }
     if (p === at[0]) builds.push([Math.round(performance.now() - a), id]);
     if (p > 0) {
-      stage.play(id);
+      stage.play(id, { celebrate: ask.has("done") });
       tick();
       now += SHOW_MS * p;
       const b = performance.now();

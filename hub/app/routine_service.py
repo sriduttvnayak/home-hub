@@ -5,7 +5,7 @@ import hmac
 import logging
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 
@@ -38,6 +38,7 @@ ROUTINES = (
         ("b-story", "Story time", "📖"),
     )),
 )
+BEDTIME_FROM_HOUR = 14  # the chart shows Morning from midnight until this local hour, then Bedtime
 LOCK_S = 15 * 60  # a finished step cannot be tapped again for this long, so the chart does not become a toy
 MAX_WRONG_PINS = 5
 PIN_WAIT_S = 5 * 60  # after that many wrong PINs in a row
@@ -64,6 +65,14 @@ class RoutineService:
     def _today(self, now: Optional[datetime]) -> str:
         return (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(self.settings.timezone)).date().isoformat()
 
+    def _showing(self, now: datetime) -> Dict[str, Any]:
+        """Which routine fits the time of day, and the seconds until the other one takes over."""
+        local = now.astimezone(ZoneInfo(self.settings.timezone))
+        morning = local.hour < BEDTIME_FROM_HOUR
+        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+        switch = midnight.replace(hour=BEDTIME_FROM_HOUR) if morning else midnight + timedelta(days=1)
+        return {"show": "morning" if morning else "bedtime", "switch_s": max(1, int(switch.timestamp() - now.timestamp()) + 1)}
+
     def get_today(self, now: Optional[datetime] = None) -> Dict[str, Any]:
         """Locks are sent as seconds left, so a screen whose clock is off still unlocks on time."""
         now = now or datetime.now(timezone.utc)
@@ -73,6 +82,7 @@ class RoutineService:
         return {
             "lock_s": LOCK_S,
             "needs_pin": bool(self._pin),
+            **self._showing(now),
             "routines": [
                 {"id": rid, "title": title, "steps": [
                     {"id": sid, "label": label, "emoji": emoji, "done": sid in locked,

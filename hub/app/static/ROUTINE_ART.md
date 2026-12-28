@@ -4,7 +4,7 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 
 ## The idea
 
-**One soft vinyl toy per card, doing the chore.** If a picture needs its caption to make sense, it isn't finished.
+**One soft clay toy per card, doing the chore.** The chart shows no captions, so if a picture needs explaining, it isn't finished.
 
 ## Look
 
@@ -13,8 +13,8 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 3. **Smooth and chunky.** Shapes melt into each other like clay. No hard edges, visible seams, wires or thin straps. Trim thinner than about 0.04 units turns to noise.
 4. **Few, bold details.** Three big ones beat ten small ones. Leave out stitching, texture and lettering.
 5. **Clean toy colors.** Use the shared palette `C` in `js/routine-kit.js`: one main color, white or cream, and one accent. Yellow is the usual accent (stars, bows). It must stand out on both the orange morning and the blue bedtime panel.
-6. **Two finishes only.** Soft shine for most things; `matte` for fur, towels, paper and foam.
-7. **Faces are optional and always the same.** Use `face()`: glossy eyes, rosy cheeks, small smile. Never sad, scared or scolding. The one exception is the sunscreen sun: it's what the chore protects from, so it may be cartoon-grumpy, never scary. Best on the thing being cared for; skip it on clothes, the potty and furniture.
+6. **Soft clay, not plastic.** The default finish is nearly matte. Use `matte` for fur, towels, paper and foam, and `glossy` for eyes. Only water, glass and bubbles are shinier. `sculpt()` adds shallow hand-pressed dents by itself; don't add fingerprints or other fine marks, which turn to noise at card size.
+7. **Faces are optional and always the same.** Use `face()`: glossy eyes, rosy cheeks, small smile. Never sad, scared or scolding. The one exception is the sunscreen sun: it's what the chore protects from, so it may be cartoon-grumpy, never scary, and it smiles once the step is done. The tooth starts with a cavity and dirt, but still smiles. Best on the thing being cared for; skip it on clothes, the potty and furniture.
 8. **No stand and no background.** The stage adds a soft floor shadow, the light and the camera. A model never brings its own.
 9. **Original designs only.** No film or brand characters, logos or recognizable costumes.
 
@@ -47,7 +47,7 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 
 ## Before calling it done
 
-- [ ] Someone who hasn't seen it can name the chore with the caption covered.
+- [ ] Someone who hasn't seen it can name the chore from the picture alone (the chart shows no captions).
 - [ ] Looks right on both panel colors, with the iPad sideways and upright.
 - [ ] Nothing is cut off at rest or mid-show (check around 20%, 40% and 70%).
 - [ ] Edges are smooth when enlarged, and nothing pokes through or floats by accident.

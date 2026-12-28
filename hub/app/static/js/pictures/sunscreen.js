@@ -12,17 +12,22 @@ export default function sunscreen() {
   ]);
   const disc = [egg([0, 0, 0], [0.47, 0.47, 0.34])];
   const brow = (s) => onto(disc, 0.1, clay([limb([s * -0.1, -0.05, 0], [s * 0.1, 0.05, 0], 0.036, 0.03)], C.ink, { detail: 24 }), s * 0.17, 0.2, 0.02);
+  const cheeks = (color) => [-1, 1].map((s) => onto(disc, 0.1, ball(0.08, color, { scale: [1, 0.7, 0.2], matte: true }), s * 0.31, -0.09, 0.003));
+  const mouth = (look) => onto(disc, 0.1, group([mesh(smileShape, C.ink, look)]), 0, -0.13, 0.004);
+  const grumpy = group([brow(-1), brow(1), ...cheeks(C.red), mouth({ rot: [0, 0, PI], pos: [0, -0.08, 0] })]);
+  const happy = group([...cheeks("#ff8f6b"), mouth({ scale: 1.25, pos: [0, 0.05, 0] })]);
   const sun = group([
     clay(disc, C.yellow, { detail: 42 }), clay(spokes(10, 0.5, 0.68, 0.115, 0.03, -0.04), C.orange, { k: 0.01, detail: 60 }),
-    brow(-1), brow(1), ...[-1, 1].flatMap((s) => [onto(disc, 0.1, eye(0.85), s * 0.17, 0.05), onto(disc, 0.1, ball(0.08, C.red, { scale: [1, 0.7, 0.2], matte: true }), s * 0.31, -0.09, 0.003)]),
-    onto(disc, 0.1, group([mesh(smileShape, C.ink, { rot: [0, 0, PI], pos: [0, -0.08, 0] })]), 0, -0.13, 0.004),
+    ...[-1, 1].map((s) => onto(disc, 0.1, eye(0.85), s * 0.17, 0.05)), grumpy, happy,
   ], { pos: [0.66, 0.34, 0] });
   const beam = sculpt([limb([0, 0, 0], [0.12, 0, 0], 0.05, 0.035)], { detail: 18 });
   const beams = [...Array(10)].map((_, i) => mesh(beam, i % 2 ? C.red : C.yellow, { rot: [0, 0, (i / 10) * TAU + TAU / 20] }));
   const blobs = [0.12, 0.09, 0.11].map((r) => ball(r, C.white));
   return {
     group: group([tube, sun, ...beams, ...blobs]),
-    tick(p) { // the sun fumes and shoots rays; the tube flips over and squirts cream until it backs off
+    tick(p, done = false, justDone = false) { // the sun fumes and shoots rays; the tube flips over and squirts cream until it backs off
+      happy.visible = done && !(justDone && p > 0 && p < 0.66); // the cream wins it over, and it smiles for the rest of the day
+      grumpy.visible = !happy.visible;
       const fume = swell(part(p, 0, 0.5)), aim = ease(part(p, 0.32, 0.46)) * (1 - ease(part(p, 0.8, 0.95))), back = ease(part(p, 0.58, 0.68)) * (1 - ease(part(p, 0.82, 0.97)));
       const grow = 1 + 0.1 * fume - 0.2 * back;
       sun.scale.setScalar(grow);

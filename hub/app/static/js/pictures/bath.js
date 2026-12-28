@@ -8,7 +8,7 @@ export default function bath() {
     clay([egg([0.53, 0.35, 0], [0.16, 0.05, 0.13]), egg([0.5, 0.31, 0], [0.12, 0.045, 0.1])], C.orange, { k: 0.02, detail: 26 }),
     ...[-1, 1].flatMap((s) => [
       clay([limb([0.06, 0.02, s * 0.31], [-0.24, 0.1, s * 0.33], 0.12, 0.05)], "#ffbe1a", { detail: 24 }),
-      ball(0.05, C.ink, { pos: [0.4, 0.47, s * 0.19], scale: [0.8, 1.1, 0.6] }), ball(0.018, C.white, { pos: [0.42, 0.495, s * 0.217] }), ball(0.055, "#ff9a7a", { pos: [0.41, 0.36, s * 0.215], scale: [0.9, 0.6, 0.35], matte: true }),
+      ball(0.05, C.ink, { pos: [0.4, 0.47, s * 0.19], scale: [0.8, 1.1, 0.6], glossy: true }), ball(0.018, C.white, { pos: [0.42, 0.495, s * 0.217] }), ball(0.055, "#ff9a7a", { pos: [0.41, 0.36, s * 0.215], scale: [0.9, 0.6, 0.35], matte: true }),
     ]),
   ]);
   const suds = clay([...Array(15)].map((_, i) => {

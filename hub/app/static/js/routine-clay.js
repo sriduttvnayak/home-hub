@@ -88,12 +88,37 @@ function touch(forms, k, from, way) {
   return { point: p, out: slope.map((q) => q / len) };
 }
 
+/** Shallow dents and swells, as if pressed by hand. The skin moves by at most DENT, too little to bury a face or a stripe;
+    the light is bent further than that, so the dents show softly inside while outlines stay clean. */
+const DENT = 0.007, BEND = 7;
+const WAVES = [[5.1, 3.7, 2.9, 0.4], [-3.3, 6.2, 4.1, 1.9], [7.4, -2.6, 5.3, 4.2], [2.2, 8.3, -6.1, 2.7]];
+function handmade(pos, nor) {
+  for (let i = 0; i < pos.length; i += 3) {
+    let h = 0, gx = 0, gy = 0, gz = 0;
+    for (const [a, b, c, shift] of WAVES) {
+      const t = a * pos[i] + b * pos[i + 1] + c * pos[i + 2] + shift, s = Math.cos(t);
+      h += Math.sin(t); gx += a * s; gy += b * s; gz += c * s;
+    }
+    const size = DENT / WAVES.length, nx = nor[i], ny = nor[i + 1], nz = nor[i + 2];
+    const up = gx * nx + gy * ny + gz * nz, bend = size * BEND;
+    const x = nx - bend * (gx - up * nx), y = ny - bend * (gy - up * ny), z = nz - bend * (gz - up * nz), len = hypot(x, y, z);
+    pos[i] += nx * h * size; pos[i + 1] += ny * h * size; pos[i + 2] += nz * h * size;
+    nor[i] = x / len; nor[i + 1] = y / len; nor[i + 2] = z / len;
+  }
+}
+
 /** Melt `forms` together over distance `k`, carve out `cut` with an edge softened by `soft`, then keep what is inside `keep`. */
 function sculpt(forms, { k = 0.15, cut = [], soft = 0.06, keep = null, detail = 42 } = {}) {
-  const field = (x, y, z) => {
-    let d = melted(forms, k, x, y, z);
-    for (const c of cut) d = -blend(-d, c.d(x, y, z), soft);
+  const field = (adds, cuts, x, y, z) => {
+    let d = melted(adds, k, x, y, z);
+    for (let i = 0; i < cuts.length; i++) d = -blend(-d, cuts[i].d(x, y, z), soft);
     return keep ? -blend(-d, -keep(x, y, z), soft) : d;
+  };
+  /** The forms and cuts that can matter within `r` of a point; measuring only those is what keeps building fast. */
+  const nearby = ([adds, cuts], x, y, z, r) => {
+    if (adds.length + cuts.length < 3) return [adds, cuts];
+    const slack = 2.8 * r, far = adds.map((f) => f.d(x, y, z)), least = min(...far);
+    return [adds.filter((_, i) => far[i] <= least + 2.5 * k + slack), cuts.filter((c) => c.d(x, y, z) <= soft + k - least + slack)];
   };
   const lo = [0, 1, 2].map((i) => min(...forms.map((f) => f.box[i])) - k * 0.3);
   const hi = [3, 4, 5].map((i) => max(...forms.map((f) => f.box[i])) + k * 0.3);
@@ -102,22 +127,28 @@ function sculpt(forms, { k = 0.15, cut = [], soft = 0.06, keep = null, detail = 
   const at = (i, j, l) => i + nx * (j + ny * l);
   const values = new Float32Array(nx * ny * nz);
   // Measure block by block, skipping blocks that are clearly far from the surface
-  const B = 5, reach = cell * B * 0.87 * 1.4;
+  const B = 5, half = cell * (B - 1) * 0.87, reach = half * 1.4, all = [forms, cut];
   for (let l = 0; l < nz; l += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
-    const mid = (B - 1) / 2, d = field(origin[0] + (i + mid) * cell, origin[1] + (j + mid) * cell, origin[2] + (l + mid) * cell);
-    const far = abs(d) > reach;
+    const mid = (B - 1) / 2, x = origin[0] + (i + mid) * cell, y = origin[1] + (j + mid) * cell, z = origin[2] + (l + mid) * cell;
+    const d = field(forms, cut, x, y, z), far = abs(d) > reach, [adds, cuts] = far ? all : nearby(all, x, y, z, half);
     for (let n = l; n < min(nz, l + B); n++) for (let m = j; m < min(ny, j + B); m++) for (let h = i; h < min(nx, i + B); h++) {
-      values[at(h, m, n)] = far ? d : field(origin[0] + h * cell, origin[1] + m * cell, origin[2] + n * cell);
+      values[at(h, m, n)] = far ? d : field(adds, cuts, origin[0] + h * cell, origin[1] + m * cell, origin[2] + n * cell);
     }
   }
   const ids = new Int32Array(values.length).fill(-1), pos = [], nor = [], index = [], eps = cell * 0.35;
-  const slope = (x, y, z) => {
-    const g = [field(x + eps, y, z) - field(x - eps, y, z), field(x, y + eps, z) - field(x, y - eps, z), field(x, y, z + eps) - field(x, y, z - eps)];
+  const slope = ([adds, cuts], x, y, z) => {
+    const g = [
+      field(adds, cuts, x + eps, y, z) - field(adds, cuts, x - eps, y, z), field(adds, cuts, x, y + eps, z) - field(adds, cuts, x, y - eps, z),
+      field(adds, cuts, x, y, z + eps) - field(adds, cuts, x, y, z - eps),
+    ];
     const len = hypot(...g) || 1;
     return [g[0] / len, g[1] / len, g[2] / len, len / (2 * eps)];
   };
   // One point per grid cell the surface passes through, pulled onto the true surface
   for (let l = 0; l < nz - 1; l++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const o = at(i, j, l), up = nx * ny, inside = values[o] < 0;
+    if (inside === values[o + 1] < 0 && inside === values[o + nx] < 0 && inside === values[o + nx + 1] < 0 && inside === values[o + up] < 0
+      && inside === values[o + up + 1] < 0 && inside === values[o + up + nx] < 0 && inside === values[o + up + nx + 1] < 0) continue;
     let n = 0, x = 0, y = 0, z = 0;
     for (let e = 0; e < 12; e++) {
       const axis = e >> 2, u = e & 1, v = (e >> 1) & 1;
@@ -128,15 +159,13 @@ function sculpt(forms, { k = 0.15, cut = [], soft = 0.06, keep = null, detail = 
       const t = a / (a - b);
       x += c[0] + (axis === 0) * t; y += c[1] + (axis === 1) * t; z += c[2] + (axis === 2) * t; n++;
     }
-    if (!n) continue;
     let q = [origin[0] + (i + x / n) * cell, origin[1] + (j + y / n) * cell, origin[2] + (l + z / n) * cell];
-    for (let pull = 0; pull < 1; pull++) {
-      const g = slope(...q), d = max(-cell, min(cell, field(...q) / max(g[3], 0.3)));
-      q = q.map((w, a) => w - g[a] * d);
-    }
-    ids[at(i, j, l)] = pos.length / 3;
-    pos.push(...q);
-    nor.push(...slope(...q).slice(0, 3));
+    const close = nearby(all, ...q, cell + eps), g = slope(close, ...q), d = max(-cell, min(cell, field(...close, ...q) / max(g[3], 0.3)));
+    q = q.map((w, a) => w - g[a] * d);
+    ids[o] = pos.length / 3;
+    const out = slope(close, ...q);
+    pos.push(q[0], q[1], q[2]);
+    nor.push(out[0], out[1], out[2]);
   }
   const quad = (inside, a, b, c, d) => (inside ? index.push(a, b, c, a, c, d) : index.push(a, c, b, a, d, c));
   for (let l = 1; l < nz - 1; l++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
@@ -145,6 +174,7 @@ function sculpt(forms, { k = 0.15, cut = [], soft = 0.06, keep = null, detail = 
     if (here !== values[at(i, j + 1, l)] < 0) quad(here, ids[at(i - 1, j, l - 1)], ids[at(i - 1, j, l)], ids[at(i, j, l)], ids[at(i, j, l - 1)]);
     if (here !== values[at(i, j, l + 1)] < 0) quad(here, ids[at(i - 1, j - 1, l)], ids[at(i, j - 1, l)], ids[at(i, j, l)], ids[at(i - 1, j, l)]);
   }
+  handmade(pos, nor);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));

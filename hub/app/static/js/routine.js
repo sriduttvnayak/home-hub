@@ -6,13 +6,19 @@ const DOUBLE_TAP_MS = 700; // small fingers often tap twice; the second tap must
 const HOLD_MS = 3000; // nothing on screen hints at the hold, so a child does not find it by watching
 const ASK_MS = 8000;
 const PIN_MS = 30000; // the keypad closes after this long without a key
-let shown = null;
+let shown = null; // every routine, also the one not on the page
+let view = null; // id of the routine on the page; null shows them all
+let chosen = null; // picked by hand, until the page is left or the time of day switches
+let builds = 0;
 let stage = null; // the 3D pictures, once loaded; until then, or where 3D is missing, the emoji shows
 let loading = null;
 let open = false;
 let unlockTimer = null;
+let switchTimer = null;
 
 const isLocked = (step) => Boolean(step.done && step.lockedUntil > Date.now());
+
+const onPage = () => shown.routines.filter((r) => !view || r.id === view);
 
 const PETALS = ["#ff8fb8", "#ffb35c", "#ffe066", "#7ee0a1", "#6fd3f7", "#8fa8ff", "#c79bff", "#ff9e9e"];
 
@@ -34,7 +40,7 @@ function make(tag, className, text) {
 }
 
 function paint(root) {
-  shown.routines.forEach((routine, r) => {
+  onPage().forEach((routine, r) => {
     const panel = root.children[r];
     const done = routine.steps.filter((s) => s.done).length;
     const all = done === routine.steps.length;
@@ -46,6 +52,7 @@ function paint(root) {
     routine.steps.forEach((step, i) => {
       const card = panel.querySelector(".routine-cards").children[i];
       card.className = `routine-card ${step.done ? "is-done" : ""}`;
+      if (stage) stage.setDone(step.id, step.done);
       card.setAttribute("aria-pressed", String(step.done));
       card.setAttribute("aria-disabled", String(isLocked(step))); // not `disabled`, which would also block the hold
     });
@@ -58,7 +65,9 @@ function paint(root) {
 
 /** Swap each emoji for its 3D picture. The 3D library is only fetched the first time the chart is opened. */
 async function load3d(root) {
+  const mine = builds;
   const { createStage } = await import("./routine3d.js");
+  if (mine !== builds) return; // the other routine was opened meanwhile, and loads its own
   const next = createStage();
   root.querySelectorAll(".routine-art").forEach((art) => {
     if (!next.has(art.dataset.step)) return;
@@ -67,6 +76,7 @@ async function load3d(root) {
     next.add(art.dataset.step, canvas, () => art.classList.add("has-3d"));
   });
   stage = next;
+  onPage().forEach((r) => r.steps.forEach((s) => stage.setDone(s.id, s.done)));
 }
 
 async function onResize(root) {
@@ -74,6 +84,7 @@ async function onResize(root) {
   open = root.clientWidth > 0; // zero while the page is hidden
   if (!open) {
     if (stage) stage.stop();
+    if (chosen) choose(root, null);
     return;
   }
   try {
@@ -204,12 +215,31 @@ async function toggle(root, step) {
   }
 }
 
+/** Open a routine by hand, or go back to the one for the time of day with null. */
+function choose(root, id) {
+  chosen = id;
+  const next = chosen || shown.show || null;
+  if (next === view) return;
+  view = next;
+  build(root);
+  paint(root);
+}
+
 function build(root) {
-  const panels = shown.routines.map((routine) => {
+  builds++;
+  const panels = onPage().map((routine) => {
     const panel = make("section");
     const head = make("div", "routine-head");
-    head.append(make("h2", "routine-title", routine.title), make("span", "routine-cheer"), make("span", "routine-flower"));
-    head.children[2].setAttribute("role", "img");
+    const flower = make("span", "routine-flower");
+    flower.setAttribute("role", "img");
+    head.append(make("h2", "routine-title", routine.title), make("span", "routine-cheer"));
+    shown.routines.filter((r) => view && r !== routine).forEach((other) => {
+      const swap = make("button", "routine-swap", other.title);
+      swap.setAttribute("aria-label", `Show ${other.title}`);
+      swap.addEventListener("click", () => choose(root, other.id));
+      head.append(swap);
+    });
+    head.append(flower);
     const cards = make("div", "routine-cards");
     cards.append(...routine.steps.map((step) => {
       const card = make("button");
@@ -225,7 +255,7 @@ function build(root) {
     panel.append(head, cards);
     return panel;
   });
-  if (stage) stage.stop();
+  if (stage) stage.close();
   stage = loading = null;
   root.replaceChildren(...panels, make("div", "routine-note"));
   if (open) {
@@ -237,21 +267,45 @@ function build(root) {
   }
 }
 
+/** Fetch the chart again when Morning gives way to Bedtime or a new day starts; keep trying if the hub is away. */
+function watchSwitch(root, seconds) {
+  clearTimeout(switchTimer);
+  switchTimer = setTimeout(async () => {
+    chosen = null;
+    try {
+      const res = await fetch("/api/routine");
+      if (!res.ok) throw new Error("not loaded");
+      renderRoutine(root, await res.json());
+    } catch {
+      watchSwitch(root, 60);
+    }
+  }, seconds * 1000);
+}
+
+/** Shows one routine, normally the one the hub says fits the time of day, so only its pictures have to be built. */
 function renderRoutine(root, data) {
   if (!root || !data || !data.routines) return;
+  if (data.show) watchSwitch(root, data.switch_s);
+  const next = chosen || data.show || null;
   const layout = (d) => JSON.stringify(d.routines.map((r) => [r.id, r.title, r.steps.map((s) => [s.id, s.label, s.emoji])]));
   if (!shown || layout(shown) !== layout(data)) {
     shown = data;
+    view = next;
     build(root);
   } else {
     // Keep the same cards, so an update never replaces one mid-tap
     shown.routines.forEach((r, i) => r.steps.forEach((s, j) => { s.done = data.routines[i].steps[j].done; }));
   }
+  shown.show = data.show;
   shown.lock_s = data.lock_s;
   shown.needs_pin = data.needs_pin;
   shown.routines.forEach((r, i) => r.steps.forEach((s, j) => {
     s.lockedUntil = Date.now() + data.routines[i].steps[j].locked_s * 1000;
   }));
+  if (view !== next) {
+    view = next;
+    build(root);
+  }
   paint(root);
 }
 

@@ -13,10 +13,10 @@ const swell = (p) => sin(PI * p); // 0 at rest, 1 mid-show
 const part = (p, from, to) => min(1, max(0, (p - from) / (to - from))); // progress through one stretch of the show
 const ease = (x) => x * x * (3 - 2 * x);
 
-/** `matte` for cloth and fur; everything else has a soft shiny coat. */
-function mesh(geometry, color, { pos = [0, 0, 0], rot = [0, 0, 0], scale = 1, matte = false, ...rest } = {}) {
+/** Soft modeling clay by default, `matte` for cloth and fur, `glossy` for eyes. */
+function mesh(geometry, color, { pos = [0, 0, 0], rot = [0, 0, 0], scale = 1, matte = false, glossy = false, ...rest } = {}) {
   const m = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({
-    color, roughness: matte ? 0.75 : 0.38, clearcoat: matte ? 0 : 0.6, clearcoatRoughness: 0.22, ...rest,
+    color, roughness: matte ? 0.75 : glossy ? 0.38 : 0.62, clearcoat: matte ? 0 : glossy ? 0.6 : 0.12, clearcoatRoughness: glossy ? 0.22 : 0.5, ...rest,
   }));
   m.position.set(...pos);
   m.rotation.set(...rot);
@@ -66,7 +66,7 @@ function onto(forms, k, thing, x, y, lift = 0) {
 }
 
 const eye = (size = 1) => group([
-  ball(0.1, C.ink, { scale: [0.85, 1.15, 0.45] }), ball(0.036, C.white, { pos: [0.026, 0.05, 0.036] }), ball(0.018, C.white, { pos: [-0.03, -0.035, 0.038] }),
+  ball(0.1, C.ink, { scale: [0.85, 1.15, 0.45], glossy: true }), ball(0.036, C.white, { pos: [0.026, 0.05, 0.036] }), ball(0.018, C.white, { pos: [-0.03, -0.035, 0.038] }),
 ], { scale: size });
 
 /** Bright eyes, rosy cheeks and a smile, each resting on the skin of the melted `forms`. */

@@ -116,7 +116,7 @@ function createStage(makeRenderer = studioRenderer) {
     light();
     renderer.domElement.addEventListener("webglcontextrestored", light); // iPadOS may drop it while in the background
   }
-  const models = {}, cards = new Map(), playing = new Map();
+  const models = {}, cards = new Map(), playing = new Map(), finished = new Set();
   const still = !!(globalThis.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const eye = new THREE.Vector3();
   let waiting = []; // pictures not built yet: one per frame, so opening the page never freezes it
@@ -134,13 +134,13 @@ function createStage(makeRenderer = studioRenderer) {
     }
     const kind = kindOf(id);
     const model = models[kind] || (models[kind] = place(bake(MODELS[kind]())));
-    model.tick(p);
+    model.tick(p, finished.has(id), celebrate);
     floor.position.y = model.floor - 0.01;
     const s = squash(p);
     model.holder.scale.set(1 - s / 2, 1 + s, 1 - s / 2);
     model.holder.position.y = -s * model.floor;
     // Fill the card at rest, and ease back during a show to leave room for the jumps
-    const near = Math.max((model.tall + 0.42) / 2.96, (model.wide + 0.4) / (2.96 * camera.aspect));
+    const near = Math.max((model.tall + 0.3) / 2.96, (model.wide + 0.2) / (2.96 * camera.aspect));
     const far = Math.max(near, 1.12, 1.2 / camera.aspect);
     eye.set(0, 2, 6.1).multiplyScalar(near + (far - near) * Math.min(1, Math.sin(Math.PI * p) * 1.5));
     camera.position.set(eye.x, eye.y + model.middle, eye.z);
@@ -185,6 +185,7 @@ function createStage(makeRenderer = studioRenderer) {
 
   function play(id, { delay = 0, celebrate = false } = {}) {
     if (still || !cards.has(id)) return;
+    waiting = waiting.filter((other) => other !== id || !models[kindOf(id)]); // no flash of the resting picture first
     playing.set(id, { delay, celebrate, start: null });
     wake();
   }
@@ -195,6 +196,18 @@ function createStage(makeRenderer = studioRenderer) {
     add: (id, canvas, onReady = null) => cards.set(id, { canvas, onReady }),
     play,
     stop,
+    /** Some pictures look different once their step is done. */
+    setDone(id, done) {
+      if (finished.has(id) === done) return;
+      finished[done ? "add" : "delete"](id);
+      if (models[kindOf(id)] && !playing.has(id)) { waiting.push(id); wake(); }
+    },
+    /** Give the GPU memory back; the stage cannot be used after this. */
+    close() {
+      stop();
+      renderer.dispose?.();
+      renderer.forceContextLoss?.();
+    },
     /** Match the canvases to their cards and draw every picture at rest. */
     resize() {
       waiting = [];

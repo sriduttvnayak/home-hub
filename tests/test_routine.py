@@ -57,6 +57,14 @@ class TestRoutineService(RoutineCase):
         self.assertEqual(self._done(now=late), ["b-story"])
         self.assertEqual(self._done(now=late + timedelta(minutes=1)), [])
 
+    def test_only_the_routine_for_the_time_of_day_shows(self) -> None:
+        def at(hour: int, minute: int = 0) -> tuple:
+            data = self.svc.get_today(now=datetime(2026, 7, 2, 7, 0, tzinfo=timezone.utc) + timedelta(hours=hour, minutes=minute))
+            return data["show"], data["switch_s"]
+
+        self.assertEqual([at(0), at(13, 59), at(14), at(23, 59)],
+                         [("morning", 14 * 3600 + 1), ("morning", 61), ("bedtime", 10 * 3600 + 1), ("bedtime", 61)])
+
     def test_finished_step_stays_locked_for_15_minutes(self) -> None:
         def left(at: datetime) -> int:
             return self.svc.get_today(now=at)["routines"][0]["steps"][0]["locked_s"]
@@ -178,6 +186,17 @@ now += 5000; ok = false; await cards[1].on.click();
 out.failed = [look()[0], root.querySelector(".routine-note").textContent !== ""];
 now += 5000; ok = true; await cards[1].on.click();
 out.undo = [look()[0], root.querySelector(".routine-note").textContent];
+const both = (show) => { const d = data(); d.routines.push({ ...data().routines[0], id: "bedtime", title: "Bedtime" }); return { ...d, show, switch_s: 50 }; };
+const titles = () => root.children.slice(0, -1).map((p) => p.querySelector(".routine-title").textContent);
+renderRoutine(root, both("morning")); out.timeOfDay = [titles()];
+globalThis.fetch = async () => { throw new Error("away"); }; fire(50000); await new Promise(setImmediate); out.timeOfDay.push(titles());
+globalThis.fetch = async () => ({ ok: true, json: async () => both("bedtime") }); fire(60000); await new Promise(setImmediate); out.timeOfDay.push(titles());
+const swap = () => root.querySelector(".routine-swap").on.click(), checks = () => root.querySelector(".routine-cards").children.map((c) => c.className.includes("is-done"));
+swap(); out.byHand = [titles()];
+globalThis.fetch = async () => ({ ok: true }); now += 5000; await root.querySelector(".routine-cards").children[0].on.click();
+swap(); out.byHand.push(titles(), checks()); swap(); out.byHand.push(titles(), checks());
+renderRoutine(root, both("bedtime")); out.byHand.push(titles());
+globalThis.fetch = async () => ({ ok: true, json: async () => both("bedtime") }); fire(50000); await new Promise(setImmediate); out.byHand.push(titles());
 console.log(JSON.stringify(out));
 """
 
@@ -225,6 +244,17 @@ out.fusedWrong = Object.entries(MODELS).filter(([, make]) => {
     return a.some((x, i) => Math.abs(x - b[i]) > 0.01) || Math.abs(s - area(fused, p)) / s > 0.001;
   });
 }).map(([name]) => name);
+// The grumpy sun smiles once sunscreen is on: midway through that show, and from then on; it scowls again after an undo
+const sun = bake(MODELS.sunscreen()), mood = (...a) => { sun.tick(...a); let n = 0; sun.group.traverseVisible((o) => { if (o.isMesh) n += o.geometry.index.count; }); return n; };
+const scowl = mood(0), smile = mood(0, true);
+out.sun = [scowl !== smile, mood(0.3, true, true) !== mood(0.3, true), mood(0.7, true, true) === mood(0.7, true), mood(0) === scowl];
+// The tooth is dirty until brushed: spots go one by one while finishing the step, and it stays clean afterwards
+// The hair works the same way: messy, combed during that show, then in two ponytails
+for (const name of ["teeth", "hair"]) {
+  const m = bake(MODELS[name]()), looks = (...a) => { m.tick(...a); let n = 0; m.group.traverseVisible((o) => { if (o.isMesh) n += o.geometry.index.count; }); return n; };
+  out[name] = [looks(0) !== looks(0, true), looks(0.4, true, true) !== looks(0.4, true), looks(0.99, true, true) === looks(0.99, true), looks(0) === looks(0, false)];
+}
+renders = 0; stage.setDone("m-sunscreen", true); stage.setDone("m-sunscreen", true); run(500); out.redrawn = [renders, queue.length];
 console.log(JSON.stringify(out));
 """
 
@@ -245,6 +275,7 @@ class TestRoutineFrontend(unittest.TestCase):
             "idle": 0,              # a still chart asks for no frames
             "showEnds": [True, 0],
             "stopped": 0, "bad": [], "fusedWrong": [],
+            "sun": [True, True, True, True], "teeth": [True] * 4, "hair": [True] * 4, "redrawn": [1, 0],
         })
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -256,6 +287,9 @@ class TestRoutineFrontend(unittest.TestCase):
             res = subprocess.run(["node", "harness.js"], cwd=td, capture_output=True, text=True, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout), {
+            "timeOfDay": [["Morning"], ["Morning"], ["Bedtime"]],  # one at a time; tries again if the hub is away
+            "byHand": [["Morning"], ["Bedtime"], [False, False], ["Morning"], [True, False],  # each keeps its own checks
+                       ["Morning"], ["Bedtime"]],  # an update from the hub leaves the choice alone; the time of day ends it
             "start": [[False, False], "", 2],
             "emoji": "🪥",
             "doubleTap": [[[True, False], "", 1], 1, ["PATCH", "/api/routine/a", '{"done":true}']],
