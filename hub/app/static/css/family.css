@@ -498,40 +498,33 @@
 }
 
 .event-wx {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin-top: 6px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .event-wx svg {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-right: 3px;
+  vertical-align: -2px;
 }
 
-.event-wx-place,
-.event-wx-temp {
-  color: var(--text);
-}
-
+/* Weather sits beside an all-day title when it fits, otherwise on a second line; the title never shrinks for it */
 .event-card.is-all-day:has(.event-wx) {
   flex-wrap: wrap;
+  gap: 2px 6px;
 }
 
 .event-card.is-all-day:has(.event-wx) .event-title {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
 }
 
-.event-wx.is-compact {
-  flex-basis: 100%;
-  margin-top: 0;
+.event-card.is-all-day:has(.event-wx) .event-owner-dots {
+  margin-left: auto;
 }
 
 .calendar-board.three-day .event-wx {

@@ -5,8 +5,10 @@ import asyncio
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -19,6 +21,7 @@ from app.config import Settings
 from app.event_weather import EventWeather, place_candidates
 
 _RealAsyncClient = httpx.AsyncClient
+PT = ZoneInfo("America/Los_Angeles")
 
 
 def _town(name, admin1, cc, country, lat, lon, pop, code="PPL") -> dict:
@@ -32,6 +35,7 @@ TOWNS = {
     "Paris": [_town("Paris", "Texas", "US", "United States", 33.66, -95.56, 24000),
               _town("Paris", "Ile-de-France", "FR", "France", 48.85, 2.35, 2100000)],
     "Oakland": [_town("Oakland", "California", "US", "United States", 37.80, -122.27, 430000)],
+    "San Francisco": [_town("San Francisco", "California", "US", "United States", 37.78, -122.42, 870000)],
     "Library": [_town("Library", "Pennsylvania", "US", "United States", 40.29, -80.0, 5000)],
 }
 
@@ -64,40 +68,85 @@ class TestEventWeather(unittest.TestCase):
         self.cfg = Settings(_env_file=None, cache_dir=tmp.name, weather_lat=37.7749, weather_lon=-122.4194)
         self.requests: list = []
         self.down = False
+        self.weather: dict = {}  # (day, hour) -> overrides
 
     def _annotate(self, *events: tuple, svc: EventWeather = None) -> list:
+        """Events are (location, day[, start hour, end hour]) in San Francisco time; no hours means all day."""
         def handler(req: httpx.Request) -> httpx.Response:
             self.requests.append(req)
             if self.down:
                 raise httpx.ConnectTimeout("slow")
             if "geocoding" in req.url.host:
                 return httpx.Response(200, json={"results": TOWNS.get(req.url.params["name"], [])})
-            maine = req.url.params["latitude"].startswith("43")
-            return httpx.Response(200, json={"daily": {
-                "time": ["2026-12-28", "2026-12-29", "2026-12-30"], "weather_code": [73, 61, 0],
-                "temperature_2m_max": [30.4 if maine else 50.0, 52.0, None], "temperature_2m_min": [20.0, 41.0, None],
-                "precipitation_probability_max": [80, None, 0], "uv_index_max": [1.2, 7.6, 0],
+            first = datetime(2026, 12, 27, tzinfo=PT)
+            hours = [first + timedelta(hours=i) for i in range(24 * 5)]
+            at = lambda t: self.weather.get((t.day, t.hour), {})  # noqa: E731
+            return httpx.Response(200, json={"utc_offset_seconds": -8 * 3600, "hourly": {
+                "time": [int(t.timestamp()) for t in hours],
+                "temperature_2m": [at(t).get("temp", 50.0) for t in hours],
+                "weather_code": [at(t).get("code", 0) for t in hours],
+                "precipitation_probability": [at(t).get("rain", 0) for t in hours],
+                "uv_index": [at(t).get("uv", 0.0) for t in hours],
+                "is_day": [int(7 <= t.hour < 18) for t in hours],
             }})
 
-        evs = [{"title": "SECRET TITLE", "location": loc, "date": day} for loc, day in events]
+        evs = []
+        for loc, day, *hrs in events:
+            d = datetime.fromisoformat(day).replace(tzinfo=PT)
+            begin, end = (d + timedelta(hours=h) for h in (hrs or (0, 24)))
+            evs.append({"title": "SECRET TITLE", "location": loc, "date": day, "all_day": not hrs,
+                        "start_iso": begin.isoformat(), "end_iso": end.isoformat()})
         with patch.object(event_weather.httpx, "AsyncClient",
                           lambda **k: _RealAsyncClient(transport=httpx.MockTransport(handler))):
             asyncio.run((svc or EventWeather(self.cfg)).annotate(evs))
         return evs
 
-    def test_event_gets_its_destination_and_day(self) -> None:
-        a, b = self._annotate(("1 Elm St, Portland, ME 04101", "2026-12-28"), ("Paris, France", "2026-12-29"))
-        self.assertEqual(a["weather"], {"place": "Portland", "high": 30, "low": 20, "label": "Snow", "icon": "snow",
-                                        "precip_pct": 80, "uv_max": 1})
-        self.assertEqual((b["weather"]["place"], b["weather"]["precip_pct"], b["weather"]["uv_max"]), ("Paris", None, 8))
+    def _during(self, start: float, end: float) -> dict:
+        return self._annotate(("Paris, France", "2026-12-28", start, end))[0]["weather"]
+
+    def test_right_city_is_used_and_not_named(self) -> None:
+        a, b = self._annotate(("1 Elm St, Portland, ME 04101", "2026-12-28", 9, 10), ("Paris, France", "2026-12-29"))
+        self.assertEqual(a["weather"], {"temps": [50], "label": "Clear", "icon": "sun", "rain_pct": None, "uv": None})
+        self.assertIn("weather", b)
         lats = sorted(r.url.params["latitude"] for r in self.requests if "latitude" in r.url.params)
         self.assertEqual(lats, ["43.66", "48.85"])  # Maine, not Oregon; France, not Texas
 
+    def test_temperature_range_covers_only_the_event_and_only_if_over_5_degrees(self) -> None:
+        self.weather = {(28, 8): {"temp": 20.0}, (28, 9): {"temp": 48.0}, (28, 10): {"temp": 51.0},
+                        (28, 11): {"temp": 53.0}, (28, 12): {"temp": 54.0}, (28, 13): {"temp": 90.0}}
+        self.assertEqual(self._during(9, 11)["temps"], [51])       # 48-53 is exactly 5: one number
+        self.assertEqual(self._during(9, 12)["temps"], [48, 54])   # 6 apart: a range
+
+    def test_rain_shows_above_20_percent_within_an_hour_of_the_event(self) -> None:
+        self.weather = {(28, 8): {"rain": 60}, (28, 15): {"rain": 20}, (28, 18): {"rain": 21}}
+        self.assertEqual(self._during(9, 10)["rain_pct"], 60)      # hour before
+        self.assertIsNone(self._during(10, 11)["rain_pct"])        # two hours before
+        self.assertIsNone(self._during(15, 16)["rain_pct"])        # exactly 20 is not enough
+        self.assertEqual(self._during(16, 17)["rain_pct"], 21)     # hour after
+
+    def test_uv_shows_above_3_within_an_hour_of_the_event(self) -> None:
+        self.weather = {(28, 11): {"uv": 3.4}, (28, 14): {"uv": 5.8}}
+        self.assertIsNone(self._during(10, 11)["uv"])              # rounds to 3
+        self.assertEqual(self._during(12, 13)["uv"], 6)            # hour after
+        self.assertEqual(self._during(15, 16)["uv"], 6)            # hour before
+        self.assertIsNone(self._during(16, 17)["uv"])
+
+    def test_clear_evening_shows_a_moon(self) -> None:
+        self.assertEqual(self._during(19, 21)["icon"], "moon")
+
+    def test_all_day_event_uses_only_that_day(self) -> None:
+        self.weather = {(28, 0): {"temp": 40.0}, (28, 23): {"temp": 60.0}, (27, 23): {"rain": 90}, (29, 0): {"temp": 99.0, "rain": 90}}
+        w = self._annotate(("Paris, France", "2026-12-28"))[0]["weather"]
+        self.assertEqual((w["temps"], w["rain_pct"]), ([40, 60], None))
+
     def test_nearby_unknown_and_too_distant_events_show_nothing(self) -> None:
-        evs = self._annotate(("9 Lake Ave, Oakland, CA 94601", "2026-12-28"), ("Library", "2026-12-28"),
+        evs = self._annotate(("9 Hill St, San Francisco, CA 94110", "2026-12-28"), ("Library", "2026-12-28"),
                              ("Backyard", "2026-12-28"), ("", "2026-12-28"), ("Paris, France", "2027-01-20"),
-                             ("Paris, France", "2026-12-30"))
+                             ("Paris, France", "2026-12-31", 23, 26))
         self.assertFalse(any("weather" in e for e in evs))
+
+    def test_neighbouring_city_gets_weather(self) -> None:
+        self.assertIn("weather", self._annotate(("9 Lake Ave, Oakland, CA 94601", "2026-12-28", 9, 10))[0])
 
     def test_only_the_city_leaves_the_house(self) -> None:
         self._annotate(("Dr Jones Clinic, 77 Private Rd, Portland, OR 97201", "2026-12-28"))

@@ -11,6 +11,8 @@ import math
 import re
 import time
 import unicodedata
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -24,10 +26,13 @@ logger = logging.getLogger("hub.event_weather")
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-AWAY_MILES = 20  # closer than this, the day's own forecast already covers it
+AWAY_MILES = 3  # closer than this, the day's own forecast already covers it
 FORECAST_TTL_S = 3 * 3600
 FAILED_RETRY_S = 30 * 60
 UNKNOWN_PLACE_TTL_S = 7 * 24 * 3600
+CACHE_VERSION = 2
+SHOW_RAIN_ABOVE_PCT = 20
+SHOW_UV_ABOVE = 3
 MIN_POPULATION_UNHINTED = 100_000  # a bare word must be a real city, not a room or business name
 
 US_STATES = dict(
@@ -94,15 +99,49 @@ def _miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 3958.8 * 2 * math.asin(math.sqrt(h))
 
 
+def summarize(event: Dict[str, Any], forecast: Dict[str, Any], fahrenheit: bool) -> Optional[Dict[str, Any]]:
+    """Weather for the event's own hours; rain and UV also look an hour before and after."""
+    if event["all_day"]:
+        # Midnight to midnight at the destination
+        day = datetime.fromisoformat(event["date"]).replace(tzinfo=timezone.utc)
+        start = day.timestamp() - forecast.get("offset", 0)
+        end, margin = start + 23 * 3600, 0
+    else:
+        start = datetime.fromisoformat(event["start_iso"]).timestamp()
+        end, margin = datetime.fromisoformat(event["end_iso"]).timestamp(), 3600
+    rows = forecast.get("hours") or []
+    during = [r for r in rows if start - 3600 < r[0] <= end and r[1] is not None]
+    nearby = [r for r in rows if start - margin <= r[0] <= end + margin]
+    if not during or during[-1][0] < end - 3600:
+        return None  # the forecast doesn't reach the end of the event yet
+
+    low, high = round(min(r[1] for r in during)), round(max(r[1] for r in during))
+    spread = 5 if fahrenheit else 5 / 1.8
+    temps = [low, high] if high - low > spread else [round(sum(r[1] for r in during) / len(during))]
+    code = Counter(r[2] for r in during).most_common(1)[0][0]
+    wmo = WMO_CODES.get(code, {"label": "", "icon": "cloud"})
+    is_night = not any(r[5] for r in during)
+    rain = max((r[3] or 0 for r in nearby), default=0)
+    uv = round(max((r[4] or 0 for r in nearby), default=0))
+    return {
+        "temps": temps,
+        "label": wmo["label"],
+        "icon": "moon" if is_night and wmo["icon"] in ("sun", "sun-cloud") else wmo["icon"],
+        "rain_pct": rain if rain > SHOW_RAIN_ABOVE_PCT else None,
+        "uv": uv if uv > SHOW_UV_ABOVE else None,
+    }
+
+
 class EventWeather:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.cache_file = Path(settings.cache_dir) / "event_weather_cache.json"
         self._places: Dict[str, Dict[str, Any]] = {}  # location text -> {"place": {...} or None, "at": epoch}
-        self._forecasts: Dict[str, Dict[str, Any]] = {}  # "lat,lon" -> {"days": {date: {...}}, "at", "tried"}
+        self._forecasts: Dict[str, Dict[str, Any]] = {}  # "lat,lon" -> {"hours", "offset", "at", "tried"}
         try:
             saved = json.loads(self.cache_file.read_text(encoding="utf-8"))
-            self._places, self._forecasts = saved["places"], saved["forecasts"]
+            if saved.get("version") == CACHE_VERSION:
+                self._places, self._forecasts = saved["places"], saved["forecasts"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
@@ -123,15 +162,20 @@ class EventWeather:
                 await asyncio.gather(*(self._load_forecast(client, key) for key in set(keys.values())))
             for ev in events:
                 key = keys.get(ev.get("location") or "")
-                day = (self._forecasts.get(key or "") or {}).get("days", {}).get(ev["date"])
-                if day:
-                    ev["weather"] = {"place": self._places[ev["location"]]["place"]["name"], **day}
+                weather = summarize(ev, self._forecasts[key], self._fahrenheit) if key else None
+                if weather:
+                    ev["weather"] = weather
             if json.dumps([self._places, self._forecasts]) != before:
                 self.cache_file.write_text(
-                    json.dumps({"places": self._places, "forecasts": self._forecasts}), encoding="utf-8"
+                    json.dumps({"version": CACHE_VERSION, "places": self._places, "forecasts": self._forecasts}),
+                    encoding="utf-8",
                 )
         except Exception as exc:
             logger.warning("Event weather skipped: %s", safe_error(exc))
+
+    @property
+    def _fahrenheit(self) -> bool:
+        return self.settings.weather_units.lower() == "fahrenheit"
 
     def _is_away(self, place: Dict[str, Any]) -> bool:
         s = self.settings
@@ -165,31 +209,26 @@ class EventWeather:
 
     async def _load_forecast(self, client: httpx.AsyncClient, key: str) -> None:
         now = time.time()
-        known = self._forecasts.setdefault(key, {"days": {}, "at": 0.0, "tried": 0.0})
+        known = self._forecasts.setdefault(key, {"hours": [], "offset": 0, "at": 0.0, "tried": 0.0})
         if now - known["at"] < FORECAST_TTL_S or now - known["tried"] < FAILED_RETRY_S:
             return
         known["tried"] = now
         lat, lon = key.split(",")
-        fahrenheit = self.settings.weather_units.lower() == "fahrenheit"
         try:
             resp = await client.get(FORECAST_URL, params={
                 "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 16,
-                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max",
-                "temperature_unit": "fahrenheit" if fahrenheit else "celsius",
+                "timeformat": "unixtime",  # absolute times, so events in other time zones line up
+                "hourly": "temperature_2m,weather_code,precipitation_probability,uv_index,is_day",
+                "temperature_unit": "fahrenheit" if self._fahrenheit else "celsius",
             })
             resp.raise_for_status()
-            d = resp.json()["daily"]
-            days = {}
-            for i, day in enumerate(d["time"]):
-                high, low, uv = d["temperature_2m_max"][i], d["temperature_2m_min"][i], d["uv_index_max"][i]
-                if high is None or low is None:
-                    continue
-                wmo = WMO_CODES.get(d["weather_code"][i], {"label": "", "icon": "cloud"})
-                days[day] = {
-                    "high": round(high), "low": round(low), "label": wmo["label"], "icon": wmo["icon"],
-                    "precip_pct": d["precipitation_probability_max"][i],
-                    "uv_max": None if uv is None else round(uv),
-                }
-            known.update(days=days, at=now)
+            data = resp.json()
+            h = data["hourly"]
+            known.update(at=now, offset=data.get("utc_offset_seconds") or 0, hours=[
+                list(row) for row in zip(
+                    h["time"], h["temperature_2m"], h["weather_code"], h["precipitation_probability"],
+                    h["uv_index"], h["is_day"],
+                )
+            ])
         except Exception as exc:
             logger.warning("Event forecast failed: %s", safe_error(exc))
