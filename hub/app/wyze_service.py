@@ -46,6 +46,12 @@ def is_auth_or_expiry_error(exc: Exception) -> bool:
     return any(marker in msg for marker in _AUTH_ERROR_MARKERS)
 
 
+def is_rate_limited(exc: Exception) -> bool:
+    """True when Wyze is refusing requests because there were too many (HTTP 429)."""
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status == 429 or "too many requests" in str(exc).lower()
+
+
 def _read_is_on(plug: Any) -> Optional[bool]:
     """Real switch state, or None if the SDK didn't parse one (its own `is_on` reports that as False)."""
     prop = getattr(plug, "switch_state", None)
@@ -188,6 +194,8 @@ class WyzePlugService:
             except PlugNotFoundError:
                 raise  # retrying cannot fix a misconfigured name
             except Exception as exc:
+                if is_rate_limited(exc):
+                    raise  # an immediate retry is another login and prolongs the block
                 if is_auth_or_expiry_error(exc):
                     self._client = None
                     raise exc
@@ -217,6 +225,8 @@ class WyzePlugService:
             except PlugNotFoundError:
                 raise  # retrying cannot fix a misconfigured name
             except Exception as exc:
+                if is_rate_limited(exc):
+                    raise  # an immediate retry is another login and prolongs the block
                 if is_auth_or_expiry_error(exc):
                     self._client = None
                     raise exc
@@ -265,7 +275,7 @@ class WyzePlugService:
                     self._state["error"] = msg
                 else:
                     logger.warning("Wyze plug control failed: %s", exc)
-                    self._state["error"] = str(exc)
+                    self._state["error"] = str(exc) or type(exc).__name__
             return self.get_cached()
 
     async def refresh(self) -> Dict[str, Any]:
@@ -293,5 +303,5 @@ class WyzePlugService:
                     self._state["error"] = msg
                 else:
                     logger.warning("Wyze plug status refresh failed: %s", exc)
-                    self._state["error"] = str(exc)
+                    self._state["error"] = str(exc) or type(exc).__name__
             return self.get_cached()

@@ -48,13 +48,13 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
    cp config/stocks.example.yaml config/stocks.yaml && chmod 600 config/stocks.yaml
    docker compose up -d hub
    ```
-4. **Run tests (118 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
+4. **Run tests (123 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
    ```bash
-   # Fast randomized check (defaults to 30/118 tests)
+   # Fast randomized check (defaults to 30/123 tests)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py
 
-   # Full shuffled suite (CI runs all 118 on every push/PR)
+   # Full shuffled suite (CI runs all 123 on every push/PR)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py --all -v
    ```
@@ -67,4 +67,4 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
 4. Add Apple Shortcuts automations:
    - **10:00 PM:** Set Brightness `0%` + Low Power Mode `On` (optional: `Lock Screen` for ~0.2 W true sleep if you don't need hands-off 6 AM wake).
    - **6:00 AM:** Set Brightness `50%` + Low Power Mode `Off`.
-   - **Battery > 70% / < 40%:** Toggle smart plug Off / On to protect battery health during 24/7 operation.
+   - **Battery > 70% / < 40%:** Toggle smart plug Off / On to protect battery health during 24/7 operation. After **Get Contents of URL**, add **Get Dictionary Value** for `result`, then **If** it is not `ok`, **Show Notification** with the `message` value.

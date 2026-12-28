@@ -188,7 +188,7 @@ function bindEvents() {
     $("btn-plug-on").addEventListener("click", async () => {
       try {
         const res = await fetch("/api/plug/on?source=dashboard", { method: "POST" });
-        if (res.ok) renderPlug(await res.json());
+        renderPlug(await res.json()); // failures also carry the plug state and error
       } catch {
         setOnlineState(false);
       }
@@ -198,7 +198,7 @@ function bindEvents() {
     $("btn-plug-off").addEventListener("click", async () => {
       try {
         const res = await fetch("/api/plug/off?source=dashboard", { method: "POST" });
-        if (res.ok) renderPlug(await res.json());
+        renderPlug(await res.json()); // failures also carry the plug state and error
       } catch {
         setOnlineState(false);
       }

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -407,24 +407,34 @@ async def api_integrations_health() -> Dict[str, Any]:
     )
 
 
+async def _switch_plug(turn_on: bool, battery_pct: Optional[int], source: str, response: Response) -> Dict[str, Any]:
+    """Switch the plug; failures get an error status plus `result: "failed"` (Shortcuts ignores the status)."""
+    data = await wyze_service.set_power(turn_on, battery_pct=battery_pct, source=source)
+    await ws_manager.broadcast({"type": "plug_update", "data": data})
+    failed = bool(data["error"])
+    if failed:
+        response.status_code = 502 if data["configured"] else 503
+    target = "ON" if turn_on else "OFF"
+    message = f"Plug did not turn {target}: {data['error']}" if failed else f"Plug turned {target}"
+    return {**data, "result": "failed" if failed else "ok", "message": message}
+
+
 @app.post("/api/plug/on")
 async def api_plug_on(
+    response: Response,
     battery_pct: Optional[int] = Query(default=None, ge=0, le=100),
     source: str = Query(default="shortcut"),
 ) -> Dict[str, Any]:
-    data = await wyze_service.set_power(True, battery_pct=battery_pct, source=source)
-    await ws_manager.broadcast({"type": "plug_update", "data": data})
-    return data
+    return await _switch_plug(True, battery_pct, source, response)
 
 
 @app.post("/api/plug/off")
 async def api_plug_off(
+    response: Response,
     battery_pct: Optional[int] = Query(default=None, ge=0, le=100),
     source: str = Query(default="shortcut"),
 ) -> Dict[str, Any]:
-    data = await wyze_service.set_power(False, battery_pct=battery_pct, source=source)
-    await ws_manager.broadcast({"type": "plug_update", "data": data})
-    return data
+    return await _switch_plug(False, battery_pct, source, response)
 
 
 @app.get("/api/pond/state")

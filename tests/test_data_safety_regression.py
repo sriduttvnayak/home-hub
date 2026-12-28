@@ -225,6 +225,68 @@ class TestWyzePlugSelection(unittest.TestCase):
         self.assertEqual(self._set_power("")[1], ["m1"])
 
 
+class TestPlugSwitchResponse(unittest.TestCase):
+    def _post(self, path: str, configured: bool = True, failure: Exception = None):
+        from fastapi.testclient import TestClient
+
+        creds = {f"wyze_{k}": "x" for k in ("email", "password", "key_id", "api_key")} if configured else {}
+        blank = {f"wyze_{k}": "" for k in ("email", "password", "key_id", "api_key")}
+
+        async def build() -> WyzePlugService:
+            return WyzePlugService(Settings(_env_file=None, **{**blank, **creds}))
+
+        svc = asyncio.run(build())
+
+        def switch(turn_on: bool) -> dict:
+            if failure:
+                raise failure
+            return {"plug_name": "P", "is_on": turn_on, "is_online": True}
+
+        with patch.object(svc, "_set_power_sync", side_effect=switch), patch.object(main, "wyze_service", svc):
+            return TestClient(main.app).post(path)  # no lifespan: background loops stay off
+
+    def test_success_reports_ok(self) -> None:
+        for path, is_on in (("/api/plug/on", True), ("/api/plug/off", False)):
+            res = self._post(path)
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()["result"], "ok")
+            self.assertIs(res.json()["is_on"], is_on)
+
+    def test_failure_is_not_reported_as_success(self) -> None:
+        for path, word in (("/api/plug/on", "ON"), ("/api/plug/off", "OFF")):
+            res = self._post(path, failure=RuntimeError("Wyze is down"))
+            self.assertEqual(res.status_code, 502)
+            self.assertEqual(res.json()["result"], "failed")
+            self.assertEqual(res.json()["message"], f"Plug did not turn {word}: Wyze is down")
+            self.assertIn("is_on", res.json())  # dashboard still renders the plug state
+
+    def test_error_without_a_message_still_counts_as_failure(self) -> None:
+        self.assertEqual(self._post("/api/plug/on", failure=TimeoutError()).json()["result"], "failed")
+
+    def test_unconfigured_plug_reports_failure(self) -> None:
+        res = self._post("/api/plug/on", configured=False)
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json()["result"], "failed")
+
+
+class TestWyzeRateLimit(unittest.TestCase):
+    def _login_attempts(self, error: Exception) -> int:
+        async def run() -> int:
+            svc = WyzePlugService(Settings(_env_file=None))
+            with patch.object(svc, "_login_and_find_plug_sync", side_effect=error) as login:
+                for call in (lambda: svc._set_power_sync(True), svc._refresh_status_sync):
+                    with self.assertRaises(type(error)):
+                        call()
+                return login.call_count
+
+        return asyncio.run(run())
+
+    def test_rate_limited_login_is_not_retried_immediately(self) -> None:
+        limited = RuntimeError("429 Client Error: Too Many Requests for url: https://auth-prod.api.wyze.com/api/user/login")
+        self.assertEqual(self._login_attempts(limited), 2)  # one per call
+        self.assertEqual(self._login_attempts(RuntimeError("connection reset")), 4)  # transient: still retried once
+
+
 class TestPlugStateRecheck(unittest.TestCase):
     def _run_loop_once(self, state: dict, real_is_on: bool, poll_allowed: bool = True) -> tuple:
         """Run one _plug_loop pass against a plug whose real state is `real_is_on`."""
