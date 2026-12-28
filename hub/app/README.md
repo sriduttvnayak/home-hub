@@ -21,6 +21,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 | `stocks_service.py` | Market quotes with US market-hours/holiday/early-close state machine |
 | `winix_service.py` | Winix Smart Wi-Fi purifiers (filter hours → %, air quality, fan speed, PlasmaWave) |
 | `dyson_service.py` | Dyson Pure Hot+Cool (HP04) over local LAN MQTT (no cloud polling) |
+| `todo_service.py` | Family to-dos in `hub.db` (owners from `TODO_OWNERS`); shown on the Today view and the phone page `/todo` |
 | `wyze_service.py` | Wyze Smart Plug toggle for iPad Pro 40%–70% battery cycling |
 
 ## Gotchas
@@ -32,6 +33,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 - **Plug state (`_plug_loop`):** rechecked every 5 min under the same gating (read-only, never switches the plug); stops after an auth failure until a manual refresh or plug action succeeds.
 - **Wyze session:** saved to `CACHE_DIR/wyze_session.json` (mode 600) and reused across restarts, because Wyze rate-limits logins. The hub logs in again only if the credentials change or Wyze rejects the session.
 - **Plug switching (`POST /api/plug/on|off`):** returns `result` (`ok`/`failed`) and `message`; failures also use HTTP 502 (Wyze) or 503 (not configured). Shortcuts must check `result`, because they ignore the HTTP status.
+- **To-dos (`/api/todos`):** `POST {owner, title}`, `PATCH /{id} {done}`, `DELETE /{id}`; replies carry `result` and `message`. Finished items show until local midnight and stay in the database.
 - **Commute refresh (`POST /api/commute/refresh`):** `?source=tab` respects TTL and per-route schedules; `?source=manual` passes `force_live=True` with a 60s debounce.
 - **SIM vs real pond data:** SIM rows are hidden from state and charts while real hardware has reported in the last 7 days (`include_sim=true` on `/api/pond/history` still returns them).
 - **Canonical MQTT topics:**

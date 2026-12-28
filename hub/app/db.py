@@ -4,9 +4,10 @@ import gzip
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 
 def _utc_now_iso() -> str:
@@ -43,6 +44,17 @@ class HubDatabase:
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA foreign_keys=ON;")
         return conn
+
+    @contextmanager
+    def session(self) -> Iterator[sqlite3.Connection]:
+        """A locked connection that commits on success and rolls back on error."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
 
     def _init_db(self) -> None:
         with self._lock:

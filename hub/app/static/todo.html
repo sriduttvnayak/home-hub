@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="To-Dos" />
+  <meta name="theme-color" content="#0b0f17" />
+  <link rel="stylesheet" href="/static/css/base.css" />
+  <link rel="stylesheet" href="/static/css/todo.css" />
+  <title>Family To-Dos</title>
+</head>
+<body class="todo-page">
+  <h1>Family To-Dos</h1>
+  <div id="todo-status" class="todo-empty">Loading…</div>
+  <div id="todo-board" class="todo-board"></div>
+  <script type="module">
+    import { renderTodos, applyThemes } from "/static/js/todo.js";
+    const status = document.getElementById("todo-status");
+    async function load() {
+      try {
+        renderTodos(document.getElementById("todo-board"), await (await fetch("/api/todos", { cache: "no-store" })).json());
+        status.textContent = "";
+      } catch {
+        status.textContent = "Can't reach the hub. Are you on the home Wi-Fi?";
+      }
+    }
+    load();
+    setInterval(() => applyThemes(document.getElementById("todo-board")), 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+  </script>
+</body>
+</html>

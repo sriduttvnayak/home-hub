@@ -42,7 +42,7 @@ class TestFrontendContracts(unittest.TestCase):
     def test_css_balanced_and_no_infinite_animations(self) -> None:
         css_dir = STATIC_DIR / "css"
         files = sorted(css_dir.glob("*.css"))
-        self.assertEqual([f.name for f in files], ["around.css", "base.css", "family.css", "ops.css"])
+        self.assertEqual([f.name for f in files], ["around.css", "base.css", "family.css", "ops.css", "todo.css"])
         for p in files:
             txt = p.read_text(encoding="utf-8")
             self.assertEqual(txt.count("{"), txt.count("}"), f"Unbalanced braces in {p.name}")

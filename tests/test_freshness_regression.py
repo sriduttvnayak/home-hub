@@ -257,7 +257,7 @@ const mkEl = () => {
       toggle: (c, on) => ((on ?? !cls.has(c)) ? cls.add(c) : cls.delete(c)),
     },
     addEventListener() {}, setAttribute() {}, appendChild() {}, querySelector: () => mkEl(),
-    getBoundingClientRect: () => ({ width: 600, height: 160 }), style: {}, dataset: {},
+    getBoundingClientRect: () => ({ width: 600, height: 160 }), style: {}, dataset: {}, children: [],
   }, {});
 };
 globalThis.document = {

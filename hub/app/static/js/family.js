@@ -238,6 +238,7 @@ function renderCalendar(data) {
   board.classList.toggle("today-only", isTodayMode);
   board.classList.toggle("three-day", isThreeDay);
   if (layout) layout.classList.toggle("is-today-mode", isTodayMode);
+  if ($("todo-board")) $("todo-board").classList.toggle("hidden", !isTodayMode);
   if (marketsCard) marketsCard.classList.toggle("hidden", !isTodayMode);
   if (railMarketsCard) railMarketsCard.classList.toggle("hidden", isTodayMode);
   board.innerHTML = "";

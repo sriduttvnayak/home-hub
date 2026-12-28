@@ -48,13 +48,13 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
    cp config/stocks.example.yaml config/stocks.yaml && chmod 600 config/stocks.yaml
    docker compose up -d hub
    ```
-4. **Run tests (154 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
+4. **Run tests (161 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
    ```bash
-   # Fast randomized check (defaults to 30/154 tests)
+   # Fast randomized check (defaults to 30/161 tests)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py
 
-   # Full shuffled suite (CI runs all 154 on every push/PR)
+   # Full shuffled suite (CI runs all 161 on every push/PR)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py --all -v
    ```
@@ -68,3 +68,12 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
    - **10:00 PM:** Set Brightness `0%` + Low Power Mode `On` (optional: `Lock Screen` for ~0.2 W true sleep if you don't need hands-off 6 AM wake).
    - **6:00 AM:** Set Brightness `50%` + Low Power Mode `Off`.
    - **Battery > 70% / < 40%:** Toggle smart plug Off / On to protect battery health during 24/7 operation. After **Get Contents of URL**, add **Get Dictionary Value** for `result`, then **If** it is not `ok`, **Show Notification** with the `message` value.
+
+## Family To-Dos
+
+The **Today** view has a to-do square for each name in `TODO_OWNERS` (`.env`). Tap to add or check off; finished items clear at midnight.
+
+- **Phones:** open `http://<pi-address>:8080/todo` on the home Wi-Fi and use **Share → Add to Home Screen**.
+- **Siri:** make a Shortcut with **Ask for Input** (Text), then **Get Contents of URL** `http://<pi-address>:8080/api/todos`, method `POST`, JSON body `owner` (a name from `TODO_OWNERS`) and `title` (the input). **Get Dictionary Value** `message` gives a reply to show or speak.
+- **Storybook theme:** `TODO_PRINCESS_OWNER` gives that person's square a theme that changes every hour. To use your own picture, save it on the Pi as `config/logos/princess-<id>.png`, with an id from `ice`, `ocean`, `rose`, `slipper`, `lantern`, `apple` or `lamp`.
+- The hub has no login, so anyone on your Wi-Fi can see and change to-dos.

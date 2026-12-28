@@ -13,14 +13,35 @@
   overflow: hidden;
 }
 
+/* Today: schedule | to-do quadrant | markets and purifiers */
 .family-layout.is-today-mode {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+@media (max-width: 1100px) {
+  .family-layout.is-today-mode {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .family-layout.is-today-mode .family-rail {
+    grid-column: 1 / -1;
+  }
 }
 
 .family-layout.is-today-mode .winix-mini-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+
+.family-layout.is-today-mode .ticker-tile {
+  padding: 10px 9px;
+}
+
+.family-layout.is-today-mode .ticker-sym,
+.family-layout.is-today-mode .ticker-chg {
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 /* Markets Card (Today View Right Half) */

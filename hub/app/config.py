@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     secondary_city_tz_abbr: str = "GMT"
     secondary_city_units: str = "celsius"  # "celsius" | "fahrenheit"
 
+    # Family to-do quadrant on the Today view (comma-separated names; colors follow the calendar owners)
+    todo_owners: str = "Member A,Member B,Member C,Family"
+    todo_princess_owner: str = ""  # this person's square gets an hourly storybook theme
+
     # Refresh cadence (seconds)
     calendar_refresh_seconds: int = 600  # 10 min (PRD-01: 5–10 min)
     weather_refresh_seconds: int = 1800  # 30 min

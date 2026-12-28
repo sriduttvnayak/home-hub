@@ -3,6 +3,7 @@ import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
 import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar } from "./family.js";
 import { renderDyson, renderWinix, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
+import { renderTodos, applyThemes } from "./todo.js";
 
 /* ---------- API Calls ---------- */
 const isAwake = () => $("night-overlay").classList.contains("hidden");
@@ -79,7 +80,7 @@ async function fetchHistory() {
 async function initialLoad() {
   await fetchHealth();
   try {
-    const [calRes, weatherRes, winixRes, dysonRes, stocksRes, commuteRes, plugRes, pondRes] = await Promise.all([
+    const [calRes, weatherRes, winixRes, dysonRes, stocksRes, commuteRes, plugRes, pondRes, todoRes] = await Promise.all([
       fetch("/api/calendar"),
       fetch("/api/weather"),
       fetch("/api/winix"),
@@ -88,6 +89,7 @@ async function initialLoad() {
       fetch("/api/commute"),
       fetch("/api/plug/status"),
       fetch("/api/pond/state"),
+      fetch("/api/todos"),
     ]);
     if (calRes.ok) renderCalendar(await calRes.json());
     if (weatherRes.ok) renderWeather(await weatherRes.json());
@@ -98,6 +100,7 @@ async function initialLoad() {
     if (commuteRes.ok) renderCommute(await commuteRes.json());
     if (plugRes.ok) renderPlug(await plugRes.json());
     if (pondRes.ok) renderPondState(await pondRes.json());
+    if (todoRes.ok) renderTodos($("todo-board"), await todoRes.json());
   } catch {
     setOnlineState(false);
   }
@@ -129,6 +132,7 @@ function connectWebSocket() {
         renderCommute(msg.data.commute);
         renderPlug(msg.data.plug);
         renderPondState(msg.data.pond);
+        renderTodos($("todo-board"), msg.data.todos);
       } else if (msg.type === "calendar_update") {
         renderCalendar(msg.data);
       } else if (msg.type === "weather_update") {
@@ -141,6 +145,8 @@ function connectWebSocket() {
         renderStocks(msg.data);
       } else if (msg.type === "commute_update") {
         renderCommute(msg.data);
+      } else if (msg.type === "todo_update") {
+        renderTodos($("todo-board"), msg.data);
       } else if (msg.type === "plug_update") {
         renderPlug(msg.data);
       } else if (msg.type === "pond_update") {
@@ -370,6 +376,7 @@ setTimeout(() => {
   setInterval(tickClock, 60000);
 }, msToNextMinute);
 setInterval(() => {
+  if (isAwake()) applyThemes($("todo-board"));
   // Every minute while awake, every 10 min behind the black night screen
   if (isAwake() || Date.now() - lastHealthAt >= 10 * 60 * 1000) fetchHealth();
 }, 60000);

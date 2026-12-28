@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Set
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Query, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -27,6 +27,7 @@ from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from .pi_metrics import read_pi_metrics as _read_pi_metrics
 from .sim_publisher import build_sim_payloads, generate_seed_series
 from .stocks_service import StocksService
+from .todo_service import TodoError, TodoService
 from .weather_service import WeatherService
 from .winix_service import WinixService
 from .wyze_service import WyzePlugService
@@ -79,6 +80,7 @@ dyson_service = DysonService(settings)
 stocks_service = StocksService(settings)
 commute_service = CommuteService(settings)
 wyze_service = WyzePlugService(settings)
+todo_service = TodoService(settings, db, lambda: calendar_service.get_cached().get("people") or [])
 mqtt_worker = MQTTWorker(settings, db, ws_manager.broadcast)
 
 
@@ -212,6 +214,7 @@ async def _maintenance_loop() -> None:
     """Broadcast stale transitions every 60s & run nightly 02:30 compressed SQLite backup."""
     last_status: Optional[str] = None
     last_backup_day: Optional[str] = None
+    last_day: Optional[str] = None
     tz = ZoneInfo(settings.timezone)
 
     while True:
@@ -224,6 +227,10 @@ async def _maintenance_loop() -> None:
 
             now_local = datetime.now(tz)
             today_key = now_local.date().isoformat()
+            if last_day is not None and today_key != last_day:
+                # Yesterday's finished to-dos drop off the board at midnight
+                await ws_manager.broadcast({"type": "todo_update", "data": todo_service.get_all()})
+            last_day = today_key
             if now_local.hour == 2 and now_local.minute >= 30 and last_backup_day != today_key:
                 path = await asyncio.to_thread(db.backup_database, settings.backup_dir)
                 logger.info("Nightly SQLite backup written to %s", path)
@@ -288,6 +295,11 @@ async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/todo", include_in_schema=False)
+async def todo_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "todo.html", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/manifest.json", include_in_schema=False)
 async def manifest() -> FileResponse:
     return FileResponse(STATIC_DIR / "manifest.json")
@@ -316,6 +328,46 @@ async def api_health() -> Dict[str, Any]:
             "reload_hour": settings.reload_hour,
         },
     }
+
+
+class TodoCreate(BaseModel):
+    owner: str
+    title: str
+
+
+class TodoUpdate(BaseModel):
+    done: bool
+
+
+async def _change_todos(action, *args) -> Any:
+    """Run a change, tell every dashboard, and answer with result/message like the plug does."""
+    try:
+        message = await asyncio.to_thread(action, *args)
+    except TodoError as exc:
+        return JSONResponse({"result": "failed", "message": str(exc)}, status_code=422)
+    todos = await asyncio.to_thread(todo_service.get_all)
+    await ws_manager.broadcast({"type": "todo_update", "data": todos})
+    return {"result": "ok", "message": message, "todos": todos}
+
+
+@app.get("/api/todos")
+async def api_todos() -> Dict[str, Any]:
+    return await asyncio.to_thread(todo_service.get_all)
+
+
+@app.post("/api/todos")
+async def api_todos_add(req: TodoCreate) -> Any:
+    return await _change_todos(todo_service.add, req.owner, req.title)
+
+
+@app.patch("/api/todos/{todo_id}")
+async def api_todos_update(todo_id: int, req: TodoUpdate) -> Any:
+    return await _change_todos(todo_service.set_done, todo_id, req.done)
+
+
+@app.delete("/api/todos/{todo_id}")
+async def api_todos_delete(todo_id: int) -> Any:
+    return await _change_todos(todo_service.delete, todo_id)
 
 
 @app.get("/api/calendar")
@@ -517,6 +569,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     "stocks": stocks_service.get_cached(),
                     "commute": commute_service.get_cached(),
                     "plug": wyze_service.get_cached(),
+                    "todos": await asyncio.to_thread(todo_service.get_all),
                     "pond": db.get_latest_pond_state(settings.pond_stale_minutes),
                 },
             }

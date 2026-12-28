@@ -1,0 +1,208 @@
+/* Family to-do quadrant: middle column of the Today view, and the phone page at /todo */
+.todo-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-height: 0;
+}
+
+.todo-square {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--owner);
+  background: var(--surface);
+}
+
+/* Hourly storybook theme (see themes.js); swaps instantly, no animation */
+.todo-square[data-princess] {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(155deg, var(--theme-from), var(--theme-to));
+}
+
+.todo-square[data-princess] > :not(.todo-art) {
+  position: relative;
+}
+
+.todo-square[data-princess] .todo-input,
+.todo-square[data-princess] .todo-add {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.todo-square[data-princess] .todo-empty,
+.todo-square[data-princess] .todo-input::placeholder,
+.todo-square[data-princess] .is-done .todo-title {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.todo-square[data-princess] .todo-delete {
+  color: #fff;
+}
+
+.todo-art {
+  display: none;
+}
+
+.todo-square[data-princess] .todo-art {
+  display: block;
+  position: absolute;
+  right: 6px;
+  bottom: 56px;
+  width: min(46%, 130px);
+  color: var(--owner);
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.todo-art svg,
+.todo-art img {
+  display: block;
+  width: 100%;
+}
+
+.todo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.todo-owner {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--owner);
+}
+
+.todo-count {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.todo-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.todo-item {
+  display: flex;
+  align-items: stretch;
+}
+
+.todo-toggle {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.todo-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.todo-box {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--owner);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+  color: var(--bg);
+}
+
+.is-done .todo-box {
+  background: var(--owner);
+}
+
+.is-done .todo-title {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+
+.todo-delete {
+  width: 40px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.todo-empty {
+  padding: 10px 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.todo-note:not(:empty) {
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.todo-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.todo-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* iOS zooms the page into smaller inputs */
+}
+
+.todo-add {
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--owner);
+  font-size: 22px;
+  cursor: pointer;
+}
+
+/* Phone page */
+.todo-page {
+  overflow-y: auto;
+  padding: max(16px, env(safe-area-inset-top)) 16px 32px;
+}
+
+.todo-page h1 {
+  margin: 0 0 12px;
+  font-size: 22px;
+}
+
+.todo-page .todo-board {
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-rows: none;
+}
