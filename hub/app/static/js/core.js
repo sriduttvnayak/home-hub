@@ -4,6 +4,7 @@ import { fetchHistory } from "./app.js";
 const state = {
   activeTab: "family",
   calMode: "3day",
+  memberOpen: false,
   selectedPerson: "ALL",
   historyHours: 24,
   calendar: null,
@@ -143,9 +144,20 @@ function tickClock() {
 }
 
 /* ---------- Tab Switching (<150ms instant DOM toggle) ---------- */
+/* The personal page takes the place of the schedule inside the Family tab */
+function setMemberView(open) {
+  state.memberOpen = open;
+  $("member-tab").classList.toggle("active", open);
+  $("member-tab").setAttribute("aria-pressed", String(open));
+  $("member-view").classList.toggle("hidden", !open);
+  $("family-layout").classList.toggle("hidden", open);
+  $("view-family").classList.toggle("member-open", open);
+}
+
 function switchTab(tab) {
   state.activeTab = tab;
-  document.querySelectorAll(".tab-btn").forEach((b) => {
+  setMemberView(false); // Family always opens on the schedule
+  document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
     const active = b.dataset.tab === tab;
     b.classList.toggle("active", active);
     b.setAttribute("aria-selected", String(active));
@@ -198,5 +210,5 @@ function setOnlineState(online) {
 
 export {
   state, $, fmtTimeShort, fmtEventTimeHtml, fmtRelativeAge, fmtUptime,
-  localDateKey, weatherSvg, escapeHtml, tickClock, switchTab, setOnlineState,
+  localDateKey, weatherSvg, escapeHtml, tickClock, switchTab, setMemberView, setOnlineState,
 };

@@ -389,9 +389,9 @@ html, body {
 
 /* Subbar */
 .subbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr; /* same as .topbar, so the middle lines up with the main tabs */
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   flex-shrink: 0;
 }
@@ -404,7 +404,9 @@ html, body {
 }
 
 .subbar-right {
+  grid-column: 3;
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 10px;
 }

@@ -26,6 +26,7 @@ from .dyson_service import DysonService
 from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from .pi_metrics import read_pi_metrics as _read_pi_metrics
 from .sim_publisher import build_sim_payloads, generate_seed_series
+from .routine_service import RoutineService
 from .stocks_service import StocksService
 from .todo_service import TodoError, TodoService
 from .weather_service import WeatherService
@@ -81,6 +82,7 @@ stocks_service = StocksService(settings)
 commute_service = CommuteService(settings)
 wyze_service = WyzePlugService(settings)
 todo_service = TodoService(settings, db, lambda: calendar_service.get_cached().get("people") or [])
+routine_service = RoutineService(settings, db)
 mqtt_worker = MQTTWorker(settings, db, ws_manager.broadcast)
 
 
@@ -228,8 +230,9 @@ async def _maintenance_loop() -> None:
             now_local = datetime.now(tz)
             today_key = now_local.date().isoformat()
             if last_day is not None and today_key != last_day:
-                # Yesterday's finished to-dos drop off the board at midnight
+                # Finished to-dos drop off the board and the routine chart starts fresh at midnight
                 await ws_manager.broadcast({"type": "todo_update", "data": todo_service.get_all()})
+                await ws_manager.broadcast({"type": "routine_update", "data": routine_service.get_today()})
             last_day = today_key
             if now_local.hour == 2 and now_local.minute >= 30 and last_backup_day != today_key:
                 path = await asyncio.to_thread(db.backup_database, settings.backup_dir)
@@ -368,6 +371,20 @@ async def api_todos_update(todo_id: int, req: TodoUpdate) -> Any:
 @app.delete("/api/todos/{todo_id}")
 async def api_todos_delete(todo_id: int) -> Any:
     return await _change_todos(todo_service.delete, todo_id)
+
+
+@app.get("/api/routine")
+async def api_routine() -> Dict[str, Any]:
+    return await asyncio.to_thread(routine_service.get_today)
+
+
+@app.patch("/api/routine/{step}")
+async def api_routine_update(step: str, req: TodoUpdate) -> Any:
+    if not await asyncio.to_thread(routine_service.set_done, step, req.done):
+        return JSONResponse({"result": "failed", "message": "Unknown step"}, status_code=404)
+    data = await asyncio.to_thread(routine_service.get_today)
+    await ws_manager.broadcast({"type": "routine_update", "data": data})
+    return {"result": "ok", "routine": data}
 
 
 @app.get("/api/calendar")
@@ -570,6 +587,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     "commute": commute_service.get_cached(),
                     "plug": wyze_service.get_cached(),
                     "todos": await asyncio.to_thread(todo_service.get_all),
+                    "routine": await asyncio.to_thread(routine_service.get_today),
                     "pond": db.get_latest_pond_state(settings.pond_stale_minutes),
                 },
             }

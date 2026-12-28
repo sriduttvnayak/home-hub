@@ -98,7 +98,7 @@ class TestTodoApi(TodoCase):
         self.assertIn("todo.js", client.get("/todo").text)
 
 
-_HARNESS = """
+_DOM = """
 class El {
   constructor(tag) { this.tag = tag; this.children = []; this.dataset = {}; this.className = ""; this.value = "";
     this.on = {}; this.attrs = {}; this.style = { setProperty() {} }; this._t = ""; }
@@ -112,6 +112,9 @@ class El {
     const r = c.querySelector(s); if (r) return r; } return null; }
 }
 globalThis.document = { createElement: (t) => new El(t) };
+"""
+
+_HARNESS = _DOM + """
 const { renderTodos, applyThemes } = await import("./todo.js");
 const { THEMES, themeForHour } = await import("./themes.js");
 const data = (title) => ({ owners: ["A", "B", "C", "D"].map((n) => ({ name: n, color: "#fff", items: [{ id: 7, title, done: false }] })) });
@@ -173,6 +176,37 @@ class TestTodoFrontend(unittest.TestCase):
             "orders": True,                          # shuffled, not a fixed cycle
             "themed": [[False, False, True, False], True, "keep me"],
         })
+
+
+class TestMemberPage(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_personal_page_swaps_with_the_schedule_and_closes_on_tab_change(self) -> None:
+        from test_freshness_regression import _run_frontend
+
+        out = _run_frontend("""
+const { setMemberView } = await import("./core.js");
+const hidden = (id) => document.getElementById(id).classList.contains("hidden");
+const view = () => [hidden("member-view"), hidden("family-layout")];
+switchTab("family"); out.start = view();
+setMemberView(true); out.open = view();
+switchTab("around"); out.left = [...view(), state.memberOpen];
+switchTab("family"); out.back = view();
+""")
+        self.assertEqual(
+            {k: out[k] for k in ("start", "open", "left", "back")},
+            {"start": [True, False], "open": [False, True], "left": [True, False, False], "back": [True, False]},
+        )
+
+    def test_page_lives_inside_the_family_tab_and_names_nobody(self) -> None:
+        html = (HUB_DIR / "app/static/index.html").read_text(encoding="utf-8")
+        family = html[html.index('id="view-family"'):html.index("</main>")]
+        self.assertIn('id="member-tab"', family)
+        # It shares the tab style but is not a main tab, so main-tab code must skip it
+        self.assertNotIn("data-tab", family[family.index('id="member-tab"'):].split(">")[0])
+        for name in ("core.js", "app.js"):
+            js = (HUB_DIR / "app/static/js" / name).read_text(encoding="utf-8")
+            self.assertNotIn('querySelectorAll(".tab-btn")', js)
+        self.assertIn('<section id="member-view" class="member-view hidden"></section>', family)
 
 
 if __name__ == "__main__":

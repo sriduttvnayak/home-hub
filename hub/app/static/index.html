@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/static/css/around.css" />
   <link rel="stylesheet" href="/static/css/ops.css" />
   <link rel="stylesheet" href="/static/css/todo.css" />
+  <link rel="stylesheet" href="/static/css/routine.css" />
   <title>Home Hub</title>
 </head>
 <body>
@@ -103,6 +104,8 @@
         <div class="filter-group" id="person-filters">
           <button class="chip active" data-person="ALL">All</button>
         </div>
+        <!-- One person's own page, under the main tabs; named from TODO_PRINCESS_OWNER, hidden if unset -->
+        <button id="member-tab" class="tab-btn member-tab hidden" aria-pressed="false" aria-controls="member-view" aria-label="Personal page"></button>
         <div class="subbar-right">
           <span id="calendar-demo-badge" class="badge badge-info hidden">Demo Mode · Add feeds in config/calendars.yaml</span>
           <span id="calendar-sync-label" class="meta-dim"></span>
@@ -173,6 +176,8 @@
           </div>
         </aside>
       </div>
+
+      <section id="member-view" class="member-view hidden"></section>
     </main>
 
     <!-- TAB 2: AROUND (Weather Map, UV/Temp Chart, AQI, 6-Day Forecast, Get Around) -->

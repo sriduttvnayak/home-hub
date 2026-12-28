@@ -1,9 +1,10 @@
-import { state, $, fmtUptime, tickClock, switchTab, setOnlineState } from "./core.js";
+import { state, $, fmtUptime, tickClock, switchTab, setMemberView, setOnlineState } from "./core.js";
 import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
 import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar } from "./family.js";
 import { renderDyson, renderWinix, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
 import { renderTodos, applyThemes } from "./todo.js";
+import { renderRoutine } from "./routine.js";
 
 /* ---------- API Calls ---------- */
 const isAwake = () => $("night-overlay").classList.contains("hidden");
@@ -77,10 +78,20 @@ async function fetchHistory() {
   }
 }
 
+function renderFamilyTodos(data) {
+  renderTodos($("todo-board"), data);
+  const member = ((data && data.owners) || []).find((o) => o.princess);
+  $("member-tab").classList.toggle("hidden", !member);
+  if (!member) return;
+  $("member-tab").textContent = member.name;
+  $("member-tab").setAttribute("aria-label", `${member.name}'s page`);
+  $("member-view").setAttribute("aria-label", `${member.name}'s page`);
+}
+
 async function initialLoad() {
   await fetchHealth();
   try {
-    const [calRes, weatherRes, winixRes, dysonRes, stocksRes, commuteRes, plugRes, pondRes, todoRes] = await Promise.all([
+    const [calRes, weatherRes, winixRes, dysonRes, stocksRes, commuteRes, plugRes, pondRes, todoRes, routineRes] = await Promise.all([
       fetch("/api/calendar"),
       fetch("/api/weather"),
       fetch("/api/winix"),
@@ -90,6 +101,7 @@ async function initialLoad() {
       fetch("/api/plug/status"),
       fetch("/api/pond/state"),
       fetch("/api/todos"),
+      fetch("/api/routine"),
     ]);
     if (calRes.ok) renderCalendar(await calRes.json());
     if (weatherRes.ok) renderWeather(await weatherRes.json());
@@ -100,7 +112,8 @@ async function initialLoad() {
     if (commuteRes.ok) renderCommute(await commuteRes.json());
     if (plugRes.ok) renderPlug(await plugRes.json());
     if (pondRes.ok) renderPondState(await pondRes.json());
-    if (todoRes.ok) renderTodos($("todo-board"), await todoRes.json());
+    if (todoRes.ok) renderFamilyTodos(await todoRes.json());
+    if (routineRes.ok) renderRoutine($("member-view"), await routineRes.json());
   } catch {
     setOnlineState(false);
   }
@@ -132,7 +145,8 @@ function connectWebSocket() {
         renderCommute(msg.data.commute);
         renderPlug(msg.data.plug);
         renderPondState(msg.data.pond);
-        renderTodos($("todo-board"), msg.data.todos);
+        renderFamilyTodos(msg.data.todos);
+        renderRoutine($("member-view"), msg.data.routine);
       } else if (msg.type === "calendar_update") {
         renderCalendar(msg.data);
       } else if (msg.type === "weather_update") {
@@ -145,8 +159,10 @@ function connectWebSocket() {
         renderStocks(msg.data);
       } else if (msg.type === "commute_update") {
         renderCommute(msg.data);
+      } else if (msg.type === "routine_update") {
+        renderRoutine($("member-view"), msg.data);
       } else if (msg.type === "todo_update") {
-        renderTodos($("todo-board"), msg.data);
+        renderFamilyTodos(msg.data);
       } else if (msg.type === "plug_update") {
         renderPlug(msg.data);
       } else if (msg.type === "pond_update") {
@@ -174,9 +190,11 @@ function connectWebSocket() {
 
 /* ---------- Event Wiring ---------- */
 function bindEvents() {
-  document.querySelectorAll(".tab-btn").forEach((b) => {
+  document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
   });
+
+  $("member-tab").addEventListener("click", () => setMemberView(!state.memberOpen));
 
   if ($("family-pond-glance")) $("family-pond-glance").addEventListener("click", () => switchTab("robops"));
   if ($("family-winix-glance")) $("family-winix-glance").addEventListener("click", () => switchTab("robops"));
@@ -385,7 +403,7 @@ setInterval(() => {
   if (state.activeTab === "around" && isAwake()) ensureWindyMap(false);
 }, 60 * 60 * 1000); // checks hourly; only actually reloads Windy once every 6 hours
 setInterval(() => {
-  const visible = isAwake() && state.activeTab === "family" && state.calMode === "today";
+  const visible = isAwake() && state.activeTab === "family" && !state.memberOpen && state.calMode === "today";
   if (visible && state.stocks && (state.stocks.watchlist || []).length > 3) {
     state.stocksPage += 1;
     renderWatchlistPage();

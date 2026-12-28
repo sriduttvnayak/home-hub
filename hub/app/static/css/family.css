@@ -44,6 +44,17 @@
   white-space: nowrap;
 }
 
+/* One person's own page, opened from the pill under the main tabs */
+.member-tab {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.member-open .filter-group,
+.member-open .subbar-right {
+  visibility: hidden; /* schedule controls; the row keeps its height */
+}
+
 /* Markets Card (Today View Right Half) */
 .markets-card {
   display: flex;
