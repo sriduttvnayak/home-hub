@@ -97,6 +97,10 @@ class TestDysonUnit(unittest.TestCase):
         self.assertEqual(night["mode"], "night")
         self.assertEqual(night["airflow"], "sleep")
 
+    def test_model_name_from_product_type(self) -> None:
+        for ptype, model in {"527": "Dyson HP04", "527K": "Dyson HP07", "438": "Dyson 438"}.items():
+            self.assertEqual(parse_dyson_payloads({}, {}, product_type=ptype)["model"], model)
+
     def test_delta_list_values_use_latest_element(self) -> None:
         out = parse_dyson_payloads(
             {"product-state": {"fpwr": ["OFF", "ON"], "hflr": ["90", "15"], "cflr": ["80", "25"]}},

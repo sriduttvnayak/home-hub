@@ -20,7 +20,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 | `commute_service.py` | TomTom → Google → OSRM routing with per-route `live_traffic_schedule`, US federal holidays, `exclude_days`, 7d OSRM cache, 15m tab TTL, 60s manual cooldown |
 | `stocks_service.py` | Market quotes with US market-hours/holiday/early-close state machine |
 | `winix_service.py` | Winix Smart Wi-Fi purifiers (filter hours → %, air quality, fan speed, PlasmaWave) |
-| `dyson_service.py` | Dyson Pure Hot+Cool (HP04) over local LAN MQTT (no cloud polling) |
+| `dyson_service.py` | Dyson Hot+Cool (HP04, HP07) over local LAN MQTT (no cloud polling); finds it again by MAC if its IP changes |
 | `routine_service.py` | Morning and bedtime picture steps and which are done today (`GET /api/routine`, `PATCH /api/routine/{step} {done}`) |
 | `todo_service.py` | Family to-dos in `hub.db` (owners from `TODO_OWNERS`); shown on the Today and Tasks views and the phone page `/todo` |
 | `wyze_service.py` | Wyze Smart Plug toggle for iPad Pro 40%–70% battery cycling |
