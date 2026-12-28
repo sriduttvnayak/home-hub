@@ -98,6 +98,31 @@
       </div>
     </header>
 
+    <div class="shell-body">
+    <!-- Left sidebar: the views of the page that is open. data-page="member" buttons show on the personal page, the rest elsewhere -->
+    <nav id="sidebar" class="sidebar" aria-label="Views">
+      <button class="side-btn active" data-page="family" data-view="home" aria-current="page">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>
+        <span>Home</span>
+      </button>
+      <button class="side-btn" data-page="family" data-view="tasks">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l1.5 1.5L7.5 4.5"/><path d="M3 13l1.5 1.5 3-3"/><path d="M3 20l1.5 1.5 3-3"/><path d="M12 6h9M12 13h9M12 20h9"/></svg>
+        <span>Tasks</span>
+      </button>
+      <button class="side-btn hidden" data-page="member" data-view="routines">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>
+        <span>Routines</span>
+      </button>
+      <button class="side-btn hidden" data-page="member" data-view="member-tasks">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l1.5 1.5L7.5 4.5"/><path d="M3 13l1.5 1.5 3-3"/><path d="M3 20l1.5 1.5 3-3"/><path d="M12 6h9M12 13h9M12 20h9"/></svg>
+        <span>Tasks</span>
+      </button>
+      <button class="side-btn hidden" data-page="member" data-view="member-calendar">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+        <span>Calendar</span>
+      </button>
+    </nav>
+
     <!-- TAB 1: FAMILY CALENDAR (Skylight / Cozyla Style) -->
     <main id="view-family" class="view active" role="tabpanel">
       <div class="subbar">
@@ -125,7 +150,7 @@
       <div id="family-layout" class="family-layout">
         <section id="calendar-board" class="calendar-board" aria-label="Family Schedule"></section>
 
-        <!-- Family to-do quadrant (Today view only) -->
+        <!-- Family to-do quadrant (Today view, or the whole page from Tasks in the sidebar) -->
         <div id="todo-board" class="todo-board hidden" aria-label="Family to-dos"></div>
 
         <aside class="family-rail">
@@ -177,7 +202,10 @@
         </aside>
       </div>
 
+      <!-- The personal page's views, one shown at a time (MEMBER_VIEWS in core.js) -->
       <section id="member-view" class="member-view hidden"></section>
+      <section id="member-tasks" class="todo-board hidden" data-member-only="1"></section>
+      <section id="member-calendar" class="calendar-board member-calendar hidden"></section>
     </main>
 
     <!-- TAB 2: AROUND (Weather Map, UV/Temp Chart, AQI, 6-Day Forecast, Get Around) -->
@@ -445,6 +473,7 @@
         </article>
       </section>
     </main>
+    </div>
   </div>
 
   <!-- Pure-Black 10 PM–6 AM Night Screen Overlay (ADR-004 / PRD-01) -->

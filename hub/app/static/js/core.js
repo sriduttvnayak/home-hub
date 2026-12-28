@@ -4,7 +4,8 @@ import { fetchHistory } from "./app.js";
 const state = {
   activeTab: "family",
   calMode: "3day",
-  memberOpen: false,
+  familyView: "home", // what the Family tab shows: a data-view from the sidebar
+  memberName: "", // whose personal page it is
   selectedPerson: "ALL",
   historyHours: 24,
   calendar: null,
@@ -144,19 +145,49 @@ function tickClock() {
 }
 
 /* ---------- Tab Switching (<150ms instant DOM toggle) ---------- */
-/* The personal page takes the place of the schedule inside the Family tab */
-function setMemberView(open) {
-  state.memberOpen = open;
+/* Views of the personal page; every other sidebar view belongs to the family */
+const MEMBER_VIEWS = { // sidebar view: id of the section it shows
+  "routines": "member-view",
+  "member-tasks": "member-tasks",
+  "member-calendar": "member-calendar",
+};
+const isMemberOpen = () => state.familyView in MEMBER_VIEWS;
+
+/* The quadrant is a column of the Today schedule and also the whole Tasks view */
+function showTodoBoard() {
+  $("todo-board").classList.toggle("hidden", state.familyView !== "tasks" && state.calMode !== "today");
+}
+
+/* Open one of the sidebar's views, from any tab */
+function setFamilyView(view) {
+  if (state.activeTab !== "family") switchTab("family");
+  state.familyView = view;
+  paintFamilyView();
+}
+
+function paintFamilyView() {
+  const view = state.familyView;
+  const open = isMemberOpen();
   $("member-tab").classList.toggle("active", open);
   $("member-tab").setAttribute("aria-pressed", String(open));
-  $("member-view").classList.toggle("hidden", !open);
+  Object.entries(MEMBER_VIEWS).forEach(([name, id]) => $(id).classList.toggle("hidden", name !== view));
   $("family-layout").classList.toggle("hidden", open);
-  $("view-family").classList.toggle("member-open", open);
+  $("family-layout").classList.toggle("is-tasks", view === "tasks");
+  $("view-family").classList.toggle("no-schedule", view !== "home");
+  showTodoBoard();
+  document.querySelectorAll(".side-btn").forEach((b) => {
+    const active = state.activeTab === "family" && b.dataset.view === view;
+    b.classList.toggle("hidden", (b.dataset.page === "member") !== open);
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
 }
 
 function switchTab(tab) {
   state.activeTab = tab;
-  setMemberView(false); // Family always opens on the schedule
+  state.familyView = "home"; // Family always opens on the schedule
+  paintFamilyView();
   document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
     const active = b.dataset.tab === tab;
     b.classList.toggle("active", active);
@@ -210,5 +241,5 @@ function setOnlineState(online) {
 
 export {
   state, $, fmtTimeShort, fmtEventTimeHtml, fmtRelativeAge, fmtUptime,
-  localDateKey, weatherSvg, escapeHtml, tickClock, switchTab, setMemberView, setOnlineState,
+  localDateKey, weatherSvg, escapeHtml, tickClock, switchTab, setFamilyView, isMemberOpen, showTodoBoard, setOnlineState,
 };

@@ -100,14 +100,16 @@ function buildItem(root, square, item) {
 
 function renderTodos(root, data) {
   if (!root || !data || !data.owners) return;
+  // The personal page shows one person's square, also when a save returns everybody's
+  const owners = root.dataset.memberOnly ? data.owners.filter((o) => o.princess) : data.owners;
   // Squares are rebuilt only if the people change, so an update never wipes what someone is typing
-  const key = JSON.stringify(data.owners.map((o) => [o.name, o.color, o.princess]));
+  const key = JSON.stringify(owners.map((o) => [o.name, o.color, o.princess]));
   if (root.dataset.owners !== key) {
     root.dataset.owners = key;
-    root.replaceChildren(...data.owners.map((o) => buildSquare(root, o)));
+    root.replaceChildren(...owners.map((o) => buildSquare(root, o)));
   }
   applyThemes(root);
-  data.owners.forEach((owner, i) => {
+  owners.forEach((owner, i) => {
     const square = root.children[i];
     const open = owner.items.filter((t) => !t.done).length;
     square.querySelector(".todo-count").textContent = open || "";

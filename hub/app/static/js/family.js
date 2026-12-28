@@ -1,4 +1,4 @@
-import { state, $, fmtTimeShort, fmtEventTimeHtml, localDateKey, weatherSvg, escapeHtml } from "./core.js";
+import { state, $, fmtTimeShort, fmtEventTimeHtml, localDateKey, weatherSvg, escapeHtml, showTodoBoard } from "./core.js";
 import { renderAroundWeather } from "./around.js";
 
 /* ---------- Render Weather ---------- */
@@ -238,18 +238,38 @@ function renderCalendar(data) {
   board.classList.toggle("today-only", isTodayMode);
   board.classList.toggle("three-day", isThreeDay);
   if (layout) layout.classList.toggle("is-today-mode", isTodayMode);
-  if ($("todo-board")) $("todo-board").classList.toggle("hidden", !isTodayMode);
+  showTodoBoard();
   if (marketsCard) marketsCard.classList.toggle("hidden", !isTodayMode);
   if (railMarketsCard) railMarketsCard.classList.toggle("hidden", isTodayMode);
-  board.innerHTML = "";
-
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
-
   const events = (data.events || []).filter((ev) => {
     if (state.selectedPerson === "ALL") return true;
     return (ev.owners || []).some((o) => o.name === state.selectedPerson);
   });
+  renderDays(board, events, numDays);
+  renderMemberCalendar();
+}
+
+/* A child rarely has a feed of their own, so theirs are the Family calendar's events and any that name them,
+   in the title or as the calendar's owner */
+function isAbout(ev, name) {
+  const owners = (ev.owners || []).map((o) => o.name);
+  if (owners.some((o) => o.trim().toLowerCase() === "family")) return true;
+  const word = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const named = new RegExp(`(^|[^\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "iu");
+  return [ev.title || "", ...owners].some((text) => named.test(text));
+}
+
+/* The personal page's calendar: that person's next five days */
+function renderMemberCalendar() {
+  if (!state.calendar || !state.memberName) return;
+  renderDays($("member-calendar"), (state.calendar.events || []).filter((ev) => isAbout(ev, state.memberName)), 5);
+}
+
+/* One column per day, starting today */
+function renderDays(board, events, numDays) {
+  board.innerHTML = "";
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
 
   const dailyByDate = {};
   ((state.weather && state.weather.daily) || []).forEach((w) => {
@@ -364,4 +384,4 @@ function renderCalendar(data) {
   }
 }
 
-export { renderWeather, renderStocks, renderWatchlistPage, renderCalendar };
+export { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar };

@@ -1,4 +1,4 @@
-/* Family to-do quadrant: middle column of the Today view, and the phone page at /todo */
+/* Family to-do quadrant: middle column of the Today view, the Tasks view, and the phone page at /todo */
 .todo-board {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -191,6 +191,34 @@
   color: var(--owner);
   font-size: 22px;
   cursor: pointer;
+}
+
+/* Tasks on the personal page: one square fills it, with bigger text and targets for a child */
+.todo-board[data-member-only] {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+[data-member-only] .todo-square {
+  padding: 18px;
+}
+
+[data-member-only] .todo-owner {
+  font-size: 22px;
+}
+
+[data-member-only] .todo-toggle {
+  min-height: 56px;
+  gap: 14px;
+  font-size: 22px;
+}
+
+[data-member-only] .todo-box {
+  width: 30px;
+  height: 30px;
+  font-size: 20px;
+  line-height: 26px;
 }
 
 /* Phone page */

@@ -91,5 +91,6 @@ The **Today** view has a to-do square for each name in `TODO_OWNERS` (`.env`). T
   | `lamp` | Desert Princess |
   | `mountain` | Mountain Princess |
 
+- **Sidebar:** **Home** is the family view and **Tasks** shows the to-do quadrant full size. On the personal page it lists that person's views instead: **Routines**, **Tasks** (only their to-dos) and **Calendar** (the next five days of `Family` events, plus any event or calendar that names them).
 - **Personal page:** the same person gets their own tab under the main tabs, shown only on the **Family** tab, with a chart of morning and bedtime steps in animated 3D pictures. Tapping a step plays its animation and gives it a star; the chart starts fresh at midnight. Change the steps in `hub/app/routine_service.py`.
 - The hub has no login, so anyone on your Wi-Fi can see and change to-dos.

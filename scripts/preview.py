@@ -45,6 +45,7 @@ def sample_calendar() -> dict:
     events = [
         event(0, 9, 1, "Dentist", "12 Oak St"), event(0, 13, 2, "Ski rental pickup", "100 Village Rd", owners=PEOPLE),
         event(1, 0, 24, "Family trip", "New York, NY", True, PEOPLE), event(2, 10, 1, "Client meeting", "221 Sample St"),
+        event(1, 15, 1, "Kid's swim class", "5 Pool Ln"), event(3, 10, 2, "Birthday party with Kid", "9 Elm St", owners=PEOPLE),
     ]
     return {"demo_mode": False, "stale_cache": False, "synced_at_utc": datetime.utcnow().isoformat() + "Z", "people": PEOPLE,
             "events": events, "errors": [], "source_count": 2}

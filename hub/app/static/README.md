@@ -6,12 +6,12 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 
 | File | Responsibility |
 |---|---|
-| `core.js` | Shared `state`, `$`, formatters (`fmtTimeShort`, `fmtEventTimeHtml`, `escapeHtml`, `weatherSvg`), `tickClock`, `switchTab`, `setOnlineState` |
+| `core.js` | Shared `state`, `$`, formatters (`fmtTimeShort`, `fmtEventTimeHtml`, `escapeHtml`, `weatherSvg`), `tickClock`, `switchTab`, `setFamilyView` (sidebar), `setOnlineState` |
 | `weather-chart.js` | SVG hourly Temp/UV/Wind chart, weather-tinted bars, living sky-phase gradient, astronomical moon phase |
 | `around.js` | Windy.com iframe lifecycle (static by default, on-demand Play, unloaded when hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Wyze plug controls, Pond state + inline SVG charts |
-| `todo.js` | Family to-do quadrant; standalone, shared by the Today view and the phone page `todo.html` (`/todo`) |
+| `todo.js` | Family to-do quadrant; standalone, shared by the Today and Tasks views and the phone page `todo.html` (`/todo`) |
 | `routine.js` | Tap-to-finish routine chart on the personal page; loads the 3D pictures when first opened, emoji from `routine_service.py` until then |
 | `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step; shadows, reflections and camera |
 | `routine-bake.js` | Fuses the still parts of each model so it draws in about a third of the calls |
@@ -23,6 +23,10 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `scenes.js` | Original castle and princess drawings used by `themes.js` |
 | `themes.js` | Hourly storybook themes for `TODO_PRINCESS_OWNER`; original art, or your own `config/logos/princess-<id>.png` |
 | `app.js` | Entry point (`<script type="module">`): initial API fetches, WebSocket with exponential backoff, DOM event wiring, minute-aligned clock timer |
+
+## Sidebar
+
+The left sidebar lists the views of the open page. `data-page="family"` buttons (Home, Tasks) show everywhere except the personal page, which shows the `data-page="member"` ones (Routines, Tasks, Calendar). The personal calendar shows the `Family` calendar's events plus any whose title or calendar owner names that person. `setFamilyView(view)` in `core.js` opens one. To add a personal view: add its button and section in `index.html`, and both names to `MEMBER_VIEWS`.
 
 ## CSS Modules (`css/`)
 

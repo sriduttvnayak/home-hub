@@ -1,7 +1,7 @@
-import { state, $, fmtUptime, tickClock, switchTab, setMemberView, setOnlineState } from "./core.js";
+import { state, $, fmtUptime, tickClock, switchTab, setFamilyView, isMemberOpen, setOnlineState } from "./core.js";
 import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
-import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar } from "./family.js";
+import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar } from "./family.js";
 import { renderDyson, renderWinix, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
 import { renderTodos, applyThemes } from "./todo.js";
 import { renderRoutine } from "./routine.js";
@@ -80,12 +80,19 @@ async function fetchHistory() {
 
 function renderFamilyTodos(data) {
   renderTodos($("todo-board"), data);
+  renderTodos($("member-tasks"), data);
   const member = ((data && data.owners) || []).find((o) => o.princess);
   $("member-tab").classList.toggle("hidden", !member);
   if (!member) return;
   $("member-tab").textContent = member.name;
   $("member-tab").setAttribute("aria-label", `${member.name}'s page`);
-  $("member-view").setAttribute("aria-label", `${member.name}'s page`);
+  $("member-view").setAttribute("aria-label", `${member.name}'s routines`);
+  $("member-tasks").setAttribute("aria-label", `${member.name}'s to-dos`);
+  $("member-calendar").setAttribute("aria-label", `${member.name}'s calendar`);
+  if (state.memberName !== member.name) {
+    state.memberName = member.name;
+    renderMemberCalendar();
+  }
 }
 
 async function initialLoad() {
@@ -194,7 +201,10 @@ function bindEvents() {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
   });
 
-  $("member-tab").addEventListener("click", () => setMemberView(!state.memberOpen));
+  document.querySelectorAll(".side-btn").forEach((b) => {
+    b.addEventListener("click", () => setFamilyView(b.dataset.view));
+  });
+  $("member-tab").addEventListener("click", () => setFamilyView(isMemberOpen() ? "home" : "routines"));
 
   if ($("family-pond-glance")) $("family-pond-glance").addEventListener("click", () => switchTab("robops"));
   if ($("family-winix-glance")) $("family-winix-glance").addEventListener("click", () => switchTab("robops"));
@@ -394,7 +404,7 @@ setTimeout(() => {
   setInterval(tickClock, 60000);
 }, msToNextMinute);
 setInterval(() => {
-  if (isAwake()) applyThemes($("todo-board"));
+  if (isAwake()) ["todo-board", "member-tasks"].forEach((id) => applyThemes($(id)));
   // Every minute while awake, every 10 min behind the black night screen
   if (isAwake() || Date.now() - lastHealthAt >= 10 * 60 * 1000) fetchHealth();
 }, 60000);
@@ -403,7 +413,7 @@ setInterval(() => {
   if (state.activeTab === "around" && isAwake()) ensureWindyMap(false);
 }, 60 * 60 * 1000); // checks hourly; only actually reloads Windy once every 6 hours
 setInterval(() => {
-  const visible = isAwake() && state.activeTab === "family" && !state.memberOpen && state.calMode === "today";
+  const visible = isAwake() && state.activeTab === "family" && state.familyView === "home" && state.calMode === "today";
   if (visible && state.stocks && (state.stocks.watchlist || []).length > 3) {
     state.stocksPage += 1;
     renderWatchlistPage();

@@ -44,14 +44,27 @@
   white-space: nowrap;
 }
 
+/* Tasks in the sidebar: the to-do quadrant fills the page */
+.family-layout.is-tasks {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.is-tasks .calendar-board,
+.is-tasks .family-rail {
+  display: none;
+}
+
 /* One person's own page, opened from the pill under the main tabs */
 .member-tab {
+  position: relative;
+  left: calc((var(--sidebar-w) + var(--shell-gap)) / -2); /* centered under the main tabs, not beside the sidebar */
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
-.member-open .filter-group,
-.member-open .subbar-right {
+.no-schedule .filter-group,
+.no-schedule .subbar-right {
   visibility: hidden; /* schedule controls; the row keeps its height */
 }
 
@@ -226,6 +239,10 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   min-height: 0;
+}
+
+.member-calendar {
+  flex: 1;
 }
 
 .calendar-board.today-only {

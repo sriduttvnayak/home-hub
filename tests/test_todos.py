@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -179,22 +180,81 @@ class TestTodoFrontend(unittest.TestCase):
 
 class TestMemberPage(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_personal_page_swaps_with_the_schedule_and_closes_on_tab_change(self) -> None:
+    def test_sidebar_views_swap_and_close_on_tab_change(self) -> None:
         from test_freshness_regression import _run_frontend
 
         out = _run_frontend("""
-const { setMemberView } = await import("./core.js");
+const { setFamilyView } = await import("./core.js");
+const { renderCalendar } = await import("./family.js");
+const memberViews = () => ["member-view", "member-tasks", "member-calendar", "family-layout"].filter((id) => !hidden(id));
 const hidden = (id) => document.getElementById(id).classList.contains("hidden");
-const view = () => [hidden("member-view"), hidden("family-layout")];
-switchTab("family"); out.start = view();
-setMemberView(true); out.open = view();
-switchTab("around"); out.left = [...view(), state.memberOpen];
+const view = () => [hidden("member-view"), hidden("family-layout"), hidden("todo-board")];
+switchTab("family"); out.home = view();
+setFamilyView("tasks"); out.tasks = view();
+renderCalendar({ events: [], people: [] }); out.tasksAfterUpdate = view();
+setFamilyView("routines"); out.routines = view();
+setFamilyView("member-tasks"); out.memberTasks = memberViews();
+setFamilyView("member-calendar"); out.memberCalendar = memberViews();
+switchTab("around"); out.left = [...view(), state.familyView];
+setFamilyView("tasks"); out.fromOtherTab = [...view(), state.activeTab];
 switchTab("family"); out.back = view();
+state.calMode = "today"; setFamilyView("home"); out.today = view();
 """)
-        self.assertEqual(
-            {k: out[k] for k in ("start", "open", "left", "back")},
-            {"start": [True, False], "open": [False, True], "left": [True, False, False], "back": [True, False]},
-        )
+        self.assertEqual(out, {
+            "home": [True, False, True],
+            "tasks": [True, False, False],
+            "tasksAfterUpdate": [True, False, False],  # a calendar update must not hide the quadrant
+            "routines": [False, True, True],
+            "memberTasks": ["member-tasks"],
+            "memberCalendar": ["member-calendar"],
+            "left": [True, False, True, "home"],
+            "fromOtherTab": [True, False, False, "family"],
+            "back": [True, False, True],
+            "today": [True, False, False],
+        })
+
+    def test_every_sidebar_view_belongs_to_the_right_page(self) -> None:
+        html = (HUB_DIR / "app/static/index.html").read_text(encoding="utf-8")
+        core = (HUB_DIR / "app/static/js/core.js").read_text(encoding="utf-8")
+        buttons = re.findall(r'data-page="([\w-]+)" data-view="([\w-]+)"', html)
+        self.assertEqual([v for p, v in buttons if p == "family"], ["home", "tasks"])
+        member = dict(re.findall(r'"([\w-]+)": "([\w-]+)"', re.search(r"MEMBER_VIEWS = \{(.*?)\};", core, re.S).group(1)))
+        self.assertEqual([v for p, v in buttons if p == "member"], list(member))
+        for section in member.values():
+            self.assertIn(f'<section id="{section}"', html)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_personal_calendar_and_tasks_show_only_that_person(self) -> None:
+        from test_freshness_regression import _run_frontend
+
+        out = _run_frontend("""
+const { renderCalendar } = await import("./family.js");
+const { renderTodos } = await import("./todo.js");
+const board = document.getElementById("member-calendar");
+const made = [];
+const create = document.createElement;
+document.createElement = (t) => { const el = create(t); made.push(el); return el; };
+const ev = (title, owner) => ({ title, date: "2026-07-10", all_day: true, owners: [{ name: owner, color: "#fff" }] });
+state.memberName = "Ann";
+const count = (title, owner) => {
+  state.selectedPerson = "nobody"; // the family board draws no events, so every card is the personal page's
+  made.length = 0;
+  renderCalendar({ events: [ev(title, owner)], people: [] });
+  return made.filter((el) => String(el.className).startsWith("event-card")).length;
+};
+out.owned = count("Swim", "Ann");
+out.ownCalendar = count("Swim", "Ann school");
+out.family = count("Dinner", "Family");
+out.named = count("Drive ann's friends", "Bo");
+out.other = count("Dentist", "Bo");
+out.partOfWord = count("Annual review", "Bo");
+const root = { dataset: { memberOnly: "1" }, children: [], replaceChildren(...c) { this.children = c; } };
+const node = () => ({ ...create(), append() {}, replaceChildren() {}, querySelector: node, style: { setProperty() {} } });
+document.createElement = node;
+renderTodos(root, { owners: [{ name: "Ann", color: "#fff", princess: true, items: [] }, { name: "Bo", color: "#fff", items: [] }] });
+out.squares = root.children.length;
+""")
+        self.assertEqual(out, {"owned": 1, "ownCalendar": 1, "family": 1, "named": 1, "other": 0, "partOfWord": 0, "squares": 1})
 
     def test_page_lives_inside_the_family_tab_and_names_nobody(self) -> None:
         html = (HUB_DIR / "app/static/index.html").read_text(encoding="utf-8")

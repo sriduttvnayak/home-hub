@@ -14,6 +14,8 @@
   --sim: #a78bfa;
   --radius: 16px;
   --radius-sm: 10px;
+  --sidebar-w: 56px;
+  --shell-gap: 12px;
 }
 
 * {
@@ -374,10 +376,54 @@ html, body {
 .badge-info { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); }
 .badge-muted { background: rgba(148, 163, 184, 0.12); color: var(--text-muted); border: 1px solid var(--border); }
 
+/* Left sidebar, beside every view */
+.shell-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: var(--shell-gap);
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 var(--sidebar-w);
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.side-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.side-btn.active {
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
 /* Views */
 .view {
   display: none;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
   gap: 12px;
