@@ -97,6 +97,7 @@ console.log(JSON.stringify(out));
 _STAGE_HARNESS = """
 const { createStage } = await import("./js/routine3d.js");
 const { MODELS, THREE } = await import("./js/routine-models.js");
+const { bake } = await import("./js/routine-bake.js");
 const ids = JSON.parse(process.argv[2]), out = {};
 let queue = [], renders = 0, now = 0;
 globalThis.requestAnimationFrame = (f) => queue.push(f);
@@ -105,9 +106,11 @@ const run = (ms) => { let frames = 0; for (const end = now + ms; now < end && qu
 const stage = createStage(() => ({ domElement: {}, setSize() {}, render() { renders++; } }));
 const pen = { clearRect() {}, drawImage() {} };
 out.missing = ids.filter((id) => !stage.has(id));
-ids.forEach((id) => stage.add(id, { clientWidth: 280, clientHeight: 170, width: 0, height: 0, getContext: () => pen }));
-stage.resize();
-out.stillPictures = renders;
+let ready = 0;
+ids.forEach((id) => stage.add(id, { clientWidth: 280, clientHeight: 170, width: 0, height: 0, getContext: () => pen }, () => ready++));
+stage.resize(); run(33);
+out.onePerFrame = renders; run(5000);
+out.stillPictures = [renders, ready];
 out.idle = queue.length;
 stage.playAll();
 out.showEnds = [run(60000) < 200, queue.length];
@@ -118,6 +121,20 @@ const pose = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); const all =
 out.bad = Object.entries(MODELS).filter(([, make]) => {
   const m = make(), rest = pose(m, 0), size = new THREE.Box3().setFromObject(m.group).getSize(new THREE.Vector3());
   return pose(m, 0.4) === rest || pose(m, 0) !== rest || rest.includes("null") || !(size.y > 1 && size.y < 3 && size.x < 4);
+}).map(([name]) => name);
+// Fusing the still parts must not shift, drop or freeze anything at any moment of the show
+const box = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); const b = new THREE.Box3(); m.group.traverseVisible((o) => { if (o.isMesh) b.union(new THREE.Box3().setFromObject(o, true)); }); return [...b.min, ...b.max]; };
+const area = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); let sum = 0; const v = [0, 1, 2].map(() => new THREE.Vector3()), t = new THREE.Triangle(), at = new THREE.Matrix4();
+  m.group.traverseVisible((o) => { if (!o.isMesh) return; const g = o.geometry, a = g.attributes.position, n = g.index ? g.index.count : a.count;
+    for (let c = 0; c < (o.isInstancedMesh ? o.count : 1); c++) { at.copy(o.matrixWorld); if (o.isInstancedMesh) { const l = new THREE.Matrix4(); o.getMatrixAt(c, l); at.multiply(l); }
+      for (let i = 0; i < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(a, g.index ? g.index.getX(i + k) : i + k).applyMatrix4(at)); sum += t.set(...v).getArea(); } } }); return sum; };
+const meshes = (m) => { let n = 0; m.group.traverse((o) => { n += o.isMesh ? 1 : 0; }); return n; };
+out.fusedWrong = Object.entries(MODELS).filter(([, make]) => {
+  const plain = make(), fused = bake(make());
+  return meshes(fused) >= meshes(plain) || [0, 0.23, 0.4, 0.71].some((p) => {
+    const a = box(plain, p), b = box(fused, p), s = area(plain, p);
+    return a.some((x, i) => Math.abs(x - b[i]) > 0.01) || Math.abs(s - area(fused, p)) / s > 0.001;
+  });
 }).map(([name]) => name);
 console.log(JSON.stringify(out));
 """
@@ -130,17 +147,17 @@ class TestRoutineFrontend(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             shutil.copytree(static / "vendor", Path(td) / "vendor")
             (Path(td) / "js").mkdir()
-            for name in ("routine3d.js", "routine-models.js"):
+            for name in ("routine3d.js", "routine-models.js", "routine-bake.js"):
                 shutil.copy(static / "js" / name, Path(td) / "js")
             (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
             (Path(td) / "harness.js").write_text(_STAGE_HARNESS, encoding="utf-8")
             res = subprocess.run(["node", "harness.js", json.dumps(sorted(STEP_IDS))], cwd=td, capture_output=True, text=True, timeout=30)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout), {
-            "missing": [], "stillPictures": len(STEP_IDS),
+            "missing": [], "onePerFrame": 1, "stillPictures": [len(STEP_IDS)] * 2,
             "idle": 0,              # a still chart asks for no frames
             "showEnds": [True, 0],
-            "stopped": 0, "bad": [],
+            "stopped": 0, "bad": [], "fusedWrong": [],
         })
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")

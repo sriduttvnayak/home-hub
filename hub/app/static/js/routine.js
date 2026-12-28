@@ -36,8 +36,7 @@ async function load3d(root) {
     if (!next.has(art.dataset.step)) return;
     const canvas = make("canvas", "routine-canvas");
     art.append(canvas);
-    art.classList.add("has-3d");
-    next.add(art.dataset.step, canvas);
+    next.add(art.dataset.step, canvas, () => art.classList.add("has-3d"));
   });
   stage = next;
 }

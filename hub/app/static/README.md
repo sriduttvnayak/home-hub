@@ -14,7 +14,8 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `todo.js` | Family to-do quadrant; standalone, shared by the Today view and the phone page `todo.html` (`/todo`) |
 | `routine.js` | Tap-to-finish routine chart on the personal page; loads the 3D pictures when first opened, emoji from `routine_service.py` until then |
 | `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step |
-| `routine-models.js` | The 3D models and their short animations, one per step (`three.js`) |
+| `routine-bake.js` | Fuses the still parts of each model so it draws in about a third of the calls |
+| `routine-models.js` | The 3D models and their short animations, one per step (`three.js`); shadows, studio reflections and the stand are in `routine3d.js` |
 | `../vendor/three-0.184.0/` | Unmodified three.js build from npm (MIT), served by the hub and cached by the browser |
 | `scenes.js` | Original castle and princess drawings used by `themes.js` |
 | `themes.js` | Hourly storybook themes for `TODO_PRINCESS_OWNER`; original art, or your own `config/logos/princess-<id>.png` |
