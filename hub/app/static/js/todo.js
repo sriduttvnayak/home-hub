@@ -27,17 +27,34 @@ async function send(root, square, method, path, body) {
   }
 }
 
+/* Optional private titles; read once per page load, and the built-in ones stay if there are none */
+let privateNames = null;
+function loadPrivateNames(root) {
+  if (privateNames) return;
+  privateNames = {};
+  fetch("/config-logos/princess-names.json")
+    .then((res) => (res.ok ? res.json() : {}))
+    .then((names) => {
+      privateNames = names;
+      for (const square of root.children) delete square.dataset.theme;
+      applyThemes(root);
+    })
+    .catch(() => {});
+}
+
 /* Call at any time: it only touches the page when the hour's theme differs from the one showing */
 function applyThemes(root) {
   if (!root) return;
   for (const square of root.children) {
     if (!square.dataset.princess) continue;
+    loadPrivateNames(root);
     const theme = themeForHour();
     if (square.dataset.theme === theme.id) continue;
     square.dataset.theme = theme.id;
     square.style.setProperty("--owner", theme.color);
     square.style.setProperty("--theme-from", theme.from);
     square.style.setProperty("--theme-to", theme.to);
+    square.querySelector(".todo-theme").textContent = privateNames[theme.id] || theme.title;
     const art = square.querySelector(".todo-art");
     art.innerHTML = theme.art;
     const own = make("img");
@@ -52,7 +69,7 @@ function buildSquare(root, owner) {
   if (owner.princess) square.dataset.princess = "1";
   square.style.setProperty("--owner", owner.color);
   const head = make("div", "todo-head");
-  head.append(make("span", "todo-owner", owner.name), make("span", "todo-count"));
+  head.append(make("span", "todo-owner", owner.name), make("span", "todo-theme"), make("span", "todo-count"));
   const form = make("form", "todo-form");
   const input = make("input", "todo-input");
   input.placeholder = "Add a to-do";

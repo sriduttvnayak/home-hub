@@ -75,5 +75,16 @@ The **Today** view has a to-do square for each name in `TODO_OWNERS` (`.env`). T
 
 - **Phones:** open `http://<pi-address>:8080/todo` on the home Wi-Fi and use **Share → Add to Home Screen**.
 - **Siri:** make a Shortcut with **Ask for Input** (Text), then **Get Contents of URL** `http://<pi-address>:8080/api/todos`, method `POST`, JSON body `owner` (a name from `TODO_OWNERS`) and `title` (the input). **Get Dictionary Value** `message` gives a reply to show or speak.
-- **Storybook theme:** `TODO_PRINCESS_OWNER` gives that person's square a theme that changes every hour. To use your own picture, save it on the Pi as `config/logos/princess-<id>.png`, with an id from `ice`, `ocean`, `rose`, `slipper`, `lantern`, `apple` or `lamp`.
+- **Storybook theme:** `TODO_PRINCESS_OWNER` gives that person's square one of seven original princess themes, changing every hour. For a private version, add files to `config/logos/` on the Pi (gitignored): `princess-<id>.png` replaces a drawing, and `princess-names.json`, such as `{"ice": "My name"}`, replaces a title.
+
+  | id | Built-in title |
+  |---|---|
+  | `ice` | Snow Queen |
+  | `ocean` | Sea Princess |
+  | `rose` | Rose Princess |
+  | `slipper` | Glass Slipper Princess |
+  | `lantern` | Lantern Princess |
+  | `apple` | Apple Princess |
+  | `lamp` | Desert Princess |
+
 - The hub has no login, so anyone on your Wi-Fi can see and change to-dos.
