@@ -21,16 +21,17 @@ Rules for the 3D pictures on the routine chart. The audience is a young child wh
 ## Movement
 
 1. **Act out the chore.** The brush scrubs, the spoon scoops, the page turns. Don't just spin or bounce the object.
-2. **One short show, then stillness.** It lasts 2.8 seconds, plays when the page opens or the card is tapped, and never loops.
+2. **One short show, then stillness.** It lasts 2.8 seconds, plays when the page opens or a tap finishes the step, and never loops.
 3. **Start and end in the same pose.** `tick(0)` and `tick(1)` must match exactly, and that resting pose must already tell the story.
 4. **Give it weight.** Ease in and out. The stage adds the crouch before and the wobble after, so don't add your own.
 5. **Stay on the card.** Keep jumps under about 0.9 units; the camera eases back a little to make room.
-6. **Calm, not frantic.** No flashing. The star burst belongs to finishing a step, not to the model.
+6. **Six shows per picture.** The first is the clearest and plays when the page opens; finishing a step plays any of the six, never the same twice in a row. Each one needs its own idea, not a faster version of another. The low-poly backups keep one.
+7. **Calm, not frantic.** No flashing. The star burst belongs to finishing a step, not to the model.
 
 ## iPad budget
 
 - Nothing is drawn while the chart is still.
-- Paper: under 6k triangles and 20 separate parts per picture after fusing (`routine-bake.js`), and under 0.1 s to build on a Mac. In December 2026 the slowest took 0.07 s, and drawing took about 4 ms per picture; not measured on the iPad.
+- Paper: under 6k triangles and 20 separate parts per picture after fusing (`routine-bake.js`), and under 0.1 s to build on a Mac. In December 2026 the slowest took about 0.09 s, and drawing took about 3 ms per picture; not measured on the iPad.
 - Low-poly backup: under 0.25 s to build, about 8 ms to draw.
 - No image files, downloaded models, bloom, blur or other full-screen effects.
 
@@ -41,11 +42,11 @@ If a paper picture fails, its low-poly version takes its place; if that fails to
 ## Adding a picture
 
 1. Add the step in `hub/app/routine_service.py`. The part of its id after `m-` or `b-` picks the picture, so both routines can share one. To give one step its own version, add its full id to `MODELS`, like `b-milk`.
-2. Write a maker in its own file, `js/paper/<step>.js`, that returns `{ group, tick(p) }`, and add it to `MODELS` in `js/routine-paper-models.js`. Do the same for its backup: a clay model in `js/pictures/`, built with `clay([...forms], color, { k, cut, detail })`, listed in `js/routine-lowpoly.js`.
+2. Write a maker in its own file, `js/paper/<step>.js`, that ends in `return shows(group, [six functions of p])`. `shows()` puts every piece back before each frame, so a show only adds its own moves and fades them out by the end. Add it to `MODELS` in `js/routine-paper-models.js`. Do the same for its backup: a clay model in `js/pictures/`, built with `clay([...forms], color, { k, cut, detail })`, listed in `js/routine-lowpoly.js`.
 3. Cut it from outlines: `cut(smooth(points), color, z)`. `mirror` completes a right half; `oval`, `box`, `strip`, `arc` and `starry` make the common shapes. Reuse `star`, `bow`, `face` and `bubbles`.
 4. Keep it centered, 1.4–2.6 units tall and under 3.3 wide at rest. The tests reject anything outside 1–3 tall or 4 wide.
 5. Keep the step's emoji: it shows while the picture builds and on devices without 3D.
-6. Look at it with `scripts/preview.py`: `/pictures?ids=m-<step>&at=0,0.2,0.4,0.7`; add `&style=lowpoly` for the backup.
+6. Look at it with `scripts/preview.py`: `/pictures?ids=m-<step>&at=0,0.2,0.4,0.7`; add `&show=all` for all six shows and `&style=lowpoly` for the backup.
 7. Run `./scripts/test-mac.sh test_routine` with Node installed, or the picture checks are skipped.
 
 ## Before calling it done

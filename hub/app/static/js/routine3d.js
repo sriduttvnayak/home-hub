@@ -117,7 +117,7 @@ function createStage(art, makeRenderer = studioRenderer) {
     light();
     renderer.domElement.addEventListener("webglcontextrestored", light); // iPadOS may drop it while in the background
   }
-  const models = {}, cards = new Map(), playing = new Map(), finished = new Set();
+  const models = {}, cards = new Map(), playing = new Map(), finished = new Set(), lastShow = {};
   const still = !!(globalThis.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const eye = new THREE.Vector3();
   let waiting = []; // pictures not built yet: one per frame, so opening the page never freezes it
@@ -139,7 +139,16 @@ function createStage(art, makeRenderer = studioRenderer) {
     }
   }
 
-  function draw(id, p, celebrate) {
+  /** Any of the picture's shows, but not the one it did last. */
+  function surprise(id) {
+    const kind = kindOf(id);
+    if (!models[kind]) build(kind); // only a built picture knows how many it has
+    const count = models[kind]?.shows || 1, last = lastShow[kind];
+    const others = [...Array(count).keys()].filter((n) => n !== last || count === 1);
+    return (lastShow[kind] = others[Math.floor(Math.random() * others.length)]);
+  }
+
+  function draw(id, p, celebrate, show = 0) {
     const card = cards.get(id), { canvas } = card;
     const w = canvas.width, h = canvas.height;
     if (!w || !h) return;
@@ -153,7 +162,7 @@ function createStage(art, makeRenderer = studioRenderer) {
     if (!models[kind]) build(kind);
     const model = models[kind];
     if (!model) return;
-    model.tick(p, finished.has(id), celebrate);
+    model.tick(p, finished.has(id), celebrate, show);
     floor.position.y = model.floor - 0.01;
     const s = squash(p);
     model.holder.scale.set(1 - s / 2, 1 + s, 1 - s / 2);
@@ -185,7 +194,7 @@ function createStage(art, makeRenderer = studioRenderer) {
         if (show.start == null) show.start = now + show.delay;
         const p = Math.min(1, Math.max(0, (now - show.start) / SHOW_MS));
         if (p === 1) playing.delete(id);
-        if (p > 0) draw(id, p === 1 ? 0 : p, show.celebrate);
+        if (p > 0) draw(id, p === 1 ? 0 : p, show.celebrate, show.show);
       });
     }
     wake();
@@ -202,10 +211,11 @@ function createStage(art, makeRenderer = studioRenderer) {
     waiting = [];
   }
 
-  function play(id, { delay = 0, celebrate = false } = {}) {
+  /** Finishing a step plays a surprise unless `show` asks for a certain one; otherwise it is the picture's first show. */
+  function play(id, { delay = 0, celebrate = false, show = null } = {}) {
     if (still || !cards.has(id)) return;
     waiting = waiting.filter((other) => other !== id || !models[kindOf(id)]); // no flash of the resting picture first
-    playing.set(id, { delay, celebrate, start: null });
+    playing.set(id, { delay, celebrate, show: show ?? (celebrate ? surprise(id) : 0), start: null });
     wake();
   }
 

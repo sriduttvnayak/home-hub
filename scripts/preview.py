@@ -7,6 +7,7 @@
 Pages: /  the dashboard (its "Hub Offline" banner is expected: there is no live connection here)
        (the sample parent PIN for undoing a routine step is 1234)
        /pictures?ids=m-milk,b-story&at=0,0.4,0.7   routine pictures at chosen moments; leave out ids for all of them;
+                 add &show=2 for one of the six shows (0 to 5), or &show=all
                  add &done=1 to see the show for finishing a step
                  add &style=lowpoly to see the backup pictures
 """

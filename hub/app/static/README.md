@@ -13,11 +13,11 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Wyze plug controls, Pond state + inline SVG charts |
 | `todo.js` | Family to-do quadrant; standalone, shared by the Today and Tasks views and the phone page `todo.html` (`/todo`) |
 | `routine.js` | Tap-to-finish routine chart on the personal page; loads the 3D pictures when first opened, emoji from `routine_service.py` until then |
-| `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step; shadows, reflections and camera |
+| `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step, which picks one of six shows at random; shadows, reflections and camera |
 | `routine-bake.js` | Fuses the still parts of each model so it draws in about a third of the calls |
 | `routine-models.js` | Picks the picture style: `STYLE` is `paper`, or `lowpoly`, which also steps in by itself when a paper picture fails |
 | `routine-basics.js` | Palette, timing and grouping shared by both styles |
-| `routine-paper.js`, `routine-paper-models.js`, `paper/*.js` | The paper cutouts: shared parts, which picture each step uses, and one picture with its short animation per file; design rules in [`ROUTINE_ART.md`](ROUTINE_ART.md) |
+| `routine-paper.js`, `routine-paper-models.js`, `paper/*.js` | The paper cutouts: shared parts, which picture each step uses, and one picture with its six short animations per file; design rules in [`ROUTINE_ART.md`](ROUTINE_ART.md) |
 | `routine-lowpoly.js` | The backup style: facets the clay models below. Only downloaded when needed |
 | `pictures/*.js` | One clay model per file, for the backup style |
 | `routine-kit.js` | Shared parts for the clay models: finishes, faces, bows, stars |

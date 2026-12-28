@@ -229,25 +229,39 @@ stage.playAll();
 out.showEnds = [run(60000) < 200, queue.length];
 stage.play(ids[0], { celebrate: true }); run(500); stage.stop();
 out.stopped = queue.length;
-// Every model must move during its show, stay on its card, and end exactly where it started
-const pose = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); const all = []; m.group.traverseVisible((o) => all.push(...o.matrixWorld.elements.map((v) => Math.round(v * 1e4) / 1e4 + 0))); return JSON.stringify(all); };
+// Every model must move during each of its shows, stay on its card, and end exactly where it started, without a jump
+const each = (m) => [...Array(m.shows || 1).keys()];
+out.fewShows = Object.entries(MODELS).filter(([, make]) => make().shows !== 6).map(([name]) => name);
+const pose = (m, p, show = 0) => { m.tick(p, false, false, show); m.group.updateMatrixWorld(true); const all = []; m.group.traverseVisible((o) => all.push(...o.matrixWorld.elements.map((v) => Math.round(v * 1e4) / 1e4 + 0))); return JSON.stringify(all); };
 out.bad = every.filter(([, make]) => {
   const m = make(), rest = pose(m, 0), size = new THREE.Box3().setFromObject(m.group).getSize(new THREE.Vector3());
-  return pose(m, 0.4) === rest || pose(m, 0) !== rest || rest.includes("null") || !(size.y > 1 && size.y < 3 && size.x < 4);
+  return each(m).some((s) => [pose(m, 0.4, s), pose(m, 0.6, s)].includes(rest) || pose(m, 0, s) !== rest) || rest.includes("null") || !(size.y > 1 && size.y < 3 && size.x < 4);
 }).map(([name]) => name);
+const spots = (m, p, show) => { m.tick(p, false, false, show); m.group.updateMatrixWorld(true); const all = []; m.group.traverseVisible((o) => { if (o.isMesh) all.push([o, o.matrixWorld.elements.slice()]); }); return new Map(all); };
+out.jumps = Object.entries(MODELS).flatMap(([name, make]) => { const m = make(); return each(m).filter((s) => { const rest = spots(m, 0, s);
+  return [0.002, 0.998].some((p) => [...spots(m, p, s)].some(([o, at]) => rest.has(o) && at.some((v, i) => Math.abs(v - rest.get(o)[i]) > 0.12))); }).map((s) => `${name} ${s}`); });
+out.lostParts = Object.entries(MODELS).flatMap(([name, make]) => { const m = make(); return each(m).filter((s) => [...Array(19).keys()].some((i) => { m.tick((i + 1) / 20, false, false, s); const b = new THREE.Box3().setFromObject(m.group); return b.max.y > 2.6 || b.min.y < -2 || b.max.x > 2.4 || b.min.x < -2.4; })).map((s) => `${name} ${s}`); });
+// Finishing a step picks one of the shows at random, never the same twice in a row; opening the page always plays the first
+const used = [], spy = (n) => () => ({ group: new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())), shows: n, tick(p, d, j, show = 0) { if (p > 0) used.push(show); } });
+const picks = createStage({ MODELS: { x: spy(6) } }, fake);
+picks.add("m-x", { clientWidth: 280, clientHeight: 170, width: 0, height: 0, getContext: () => pen }); picks.resize(); run(200);
+const seen = (go) => { go(); used.length = 0; run(4000); return [...new Set(used)]; };
+const taps = [...Array(80)].map(() => seen(() => picks.play("m-x", { celebrate: true })));
+out.random = [taps.every((t) => t.length === 1), new Set(taps.flat()).size, taps.some((t, i) => i && t[0] === taps[i - 1][0]), seen(() => picks.playAll())];
+queue = [];
 // Fusing the still parts must not shift, drop or freeze anything at any moment of the show
-const box = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); const b = new THREE.Box3(); m.group.traverseVisible((o) => { if (o.isMesh) b.union(new THREE.Box3().setFromObject(o, true)); }); return [...b.min, ...b.max]; };
-const area = (m, p) => { m.tick(p); m.group.updateMatrixWorld(true); let sum = 0; const v = [0, 1, 2].map(() => new THREE.Vector3()), t = new THREE.Triangle(), at = new THREE.Matrix4();
+const box = (m, p, show) => { m.tick(p, false, false, show); m.group.updateMatrixWorld(true); const b = new THREE.Box3(); m.group.traverseVisible((o) => { if (o.isMesh) b.union(new THREE.Box3().setFromObject(o, true)); }); return [...b.min, ...b.max]; };
+const area = (m, p, show) => { m.tick(p, false, false, show); m.group.updateMatrixWorld(true); let sum = 0; const v = [0, 1, 2].map(() => new THREE.Vector3()), t = new THREE.Triangle(), at = new THREE.Matrix4();
   m.group.traverseVisible((o) => { if (!o.isMesh) return; const g = o.geometry, a = g.attributes.position, n = g.index ? g.index.count : a.count;
     for (let c = 0; c < (o.isInstancedMesh ? o.count : 1); c++) { at.copy(o.matrixWorld); if (o.isInstancedMesh) { const l = new THREE.Matrix4(); o.getMatrixAt(c, l); at.multiply(l); }
       for (let i = 0; i < n; i += 3) { v.forEach((q, k) => q.fromBufferAttribute(a, g.index ? g.index.getX(i + k) : i + k).applyMatrix4(at)); sum += t.set(...v).getArea(); } } }); return sum; };
 const meshes = (m) => { let n = 0; m.group.traverse((o) => { n += o.isMesh ? 1 : 0; }); return n; };
 out.fusedWrong = every.filter(([, make]) => {
   const plain = make(), fused = bake(make());
-  return meshes(fused) >= meshes(plain) || [0, 0.23, 0.4, 0.71].some((p) => {
-    const a = box(plain, p), b = box(fused, p), s = area(plain, p);
-    return a.some((x, i) => Math.abs(x - b[i]) > 0.01) || Math.abs(s - area(fused, p)) / s > 0.001;
-  });
+  return meshes(fused) >= meshes(plain) || each(plain).some((show) => (show ? [0.23, 0.57] : [0, 0.23, 0.4, 0.71]).some((p) => {
+    const a = box(plain, p, show), b = box(fused, p, show), s = area(plain, p, show);
+    return a.some((x, i) => Math.abs(x - b[i]) > 0.01) || Math.abs(s - area(fused, p, show)) / s > 0.001;
+  }));
 }).map(([name]) => name);
 // A picture that cannot be built is replaced by its low-poly version, and the others carry on; if that fails too, the emoji stays
 const broken = () => { throw new Error("broken"); }, shown = [], settle = () => new Promise(setImmediate);
@@ -264,6 +278,9 @@ queue = [];
 const sun = bake(MODELS.sunscreen()), mood = (...a) => { sun.tick(...a); let n = 0; sun.group.traverseVisible((o) => { if (o.isMesh) n += (o.geometry.index || o.geometry.attributes.position).count; }); return n; };
 const scowl = mood(0), smile = mood(0, true);
 out.sun = [scowl !== smile, mood(0.3, true, true) !== mood(0.3, true), mood(0.7, true, true) === mood(0.7, true), mood(0) === scowl];
+// However it is finished, those three end up in their finished look
+out.finish = ["sunscreen", "teeth", "hair"].flatMap((name) => { const m = bake(MODELS[name]()), looks = (...a) => { m.tick(...a); let n = 0; m.group.traverseVisible((o) => { if (o.isMesh) n += (o.geometry.index || o.geometry.attributes.position).count; }); return n; };
+  return each(m).filter((s) => looks(0.99, true, true, s) !== looks(0.99, true, false, s) || looks(0.1, true, true, s) === looks(0.1, true, false, s)).map((s) => `${name} ${s}`); });
 // The tooth is dirty until brushed: spots go one by one while finishing the step, and it stays clean afterwards
 // The hair works the same way: messy, combed during that show, then in two ponytails
 for (const name of ["teeth", "hair"]) {
@@ -290,7 +307,7 @@ class TestRoutineFrontend(unittest.TestCase):
             "missing": [], "onePerFrame": 1, "stillPictures": [len(STEP_IDS)] * 2,
             "idle": 0,              # a still chart asks for no frames
             "showEnds": [True, 0],
-            "stopped": 0, "bad": [], "fusedWrong": [], "backupMissing": [],
+            "stopped": 0, "bad": [], "fewShows": [], "jumps": [], "lostParts": [], "finish": [], "random": [True, 6, False, [0]], "fusedWrong": [], "backupMissing": [],
             "backup": [[["m-hair", "m-teeth"], 0], [["m-hair"], 0], [["m-hair"], 0]],
             "sun": [True, True, True, True], "teeth": [True] * 4, "hair": [True] * 4, "redrawn": [1, 0],
         })

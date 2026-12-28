@@ -3,17 +3,18 @@ import * as THREE from "../vendor/three-0.184.0/three.module.min.js";
 
 const SAMPLES = 60;
 
-/** Every node whose own position, turn, size or visibility changes at some point in the show, or once the step is done. */
+/** Every node whose own position, turn, size or visibility changes at some point in any of its shows, or once the step is done. */
 function movingNodes(model) {
   const nodes = [];
   model.group.traverse((n) => nodes.push(n));
-  const pose = () => nodes.map((n) => { n.updateMatrix(); return `${n.visible}${n.matrix.elements}`; });
+  const pose = (n) => { n.updateMatrix(); return [n.visible, ...n.matrix.elements]; };
   model.tick(0);
-  const rest = pose(), moving = new Set([model.group]);
-  for (let i = 1; i <= SAMPLES; i++) {
-    if (i < SAMPLES) model.tick(i / SAMPLES);
-    else model.tick(0, true);
-    pose().forEach((now, j) => { if (now !== rest[j]) moving.add(nodes[j]); });
+  const rest = nodes.map(pose), moving = new Set([model.group]);
+  const compare = () => nodes.forEach((n, j) => { if (!moving.has(n) && pose(n).some((v, k) => v !== rest[j][k])) moving.add(n); });
+  model.tick(0, true);
+  compare();
+  for (let show = 0; show < (model.shows || 1); show++) {
+    for (let i = 1; i < SAMPLES; i++) { model.tick(i / SAMPLES, false, false, show); compare(); }
   }
   model.tick(0);
   return moving;

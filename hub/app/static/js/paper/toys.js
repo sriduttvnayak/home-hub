@@ -1,6 +1,6 @@
-import { TAU, C, swell, part, ease, group, smooth, mirror, oval, box, cut, star, bow, eye, cheek, mouth } from "../routine-paper.js";
+import { TAU, C, swell, part, ease, group, smooth, mirror, oval, box, cut, star, bow, eye, cheek, mouth, hold, shows } from "../routine-paper.js";
 
-const { sin, abs } = Math;
+const { PI, sin, abs } = Math;
 
 export default function toys() {
   const fur = "#d9924e", tan = "#ffe0b5";
@@ -21,15 +21,67 @@ export default function toys() {
     cut(oval(0.12), C.blush, 0.05, { x: -0.64, y: -0.08 }), cut(oval(0.12), C.sky, 0.05, { x: 0.64, y: -0.08 }),
   ], { pos: [0, -0.58, 0.25] });
   const things = [[bear, 0, 0.42, 0.02, 1], [beach, -0.66, 0.08, -0.04, 0], [block, 0.66, 0.06, -0.04, 2]];
-  return {
-    group: group([inside, front, ...things.map(([t]) => t)]),
-    tick(p) {
-      things.forEach(([t, x, y, z, turn]) => { // each toy leaps out and lands back in the box
-        const q = part(p, turn * 0.2, turn * 0.2 + 0.5), up = swell(q);
-        t.position.set(x, y + up * (turn === 1 ? 0.45 : 0.9), z);
-        t.rotation.z = turn === 1 ? 0.25 * sin(q * TAU * 2) : 0.2 + TAU * ease(q) * (turn ? -1 : 1);
+  bear.position.set(0, 0.42, 0.02);
+  beach.position.set(-0.66, 0.08, -0.04);
+  block.position.set(0.66, 0.06, -0.04);
+  bear.rotation.z = 0;
+  beach.rotation.z = block.rotation.z = 0.2;
+  const whole = group([inside, front, beach, block, bear]);
+  const thump = (p) => { front.scale.y = 1 - 0.05 * abs(sin(p * TAU * 2)) * swell(p); };
+  return shows(whole, [
+    (p) => { // each toy leaps out and lands back in the box
+      [[beach, 0], [bear, 1], [block, 2]].forEach(([t, turn]) => {
+        const q = part(p, turn * 0.2, turn * 0.2 + 0.5);
+        t.position.y += swell(q) * (turn === 1 ? 0.45 : 0.9);
+        t.rotation.z += turn === 1 ? 0.25 * sin(q * TAU * 2) : TAU * ease(q) * (turn ? -1 : 1);
       });
-      front.scale.y = 1 - 0.05 * abs(sin(p * TAU * 2)) * swell(p);
+      thump(p);
     },
-  };
+    (p) => { // ball and block swap sides over the bear's head, and swap back
+      const over = hold(p, 0.05, 0.45, 0.55, 0.95), high = swell(part(p, 0.05, 0.45)) + swell(part(p, 0.55, 0.95));
+      beach.position.x += 1.32 * over;
+      block.position.x -= 1.32 * over;
+      beach.position.y += 1.05 * high;
+      block.position.y += 0.6 * high;
+      beach.rotation.z -= TAU * over;
+      block.rotation.z += TAU * over;
+      bear.position.y -= 0.12 * high;
+      thump(p);
+    },
+    (p) => { // the box shakes, and the toys rattle inside
+      const e = swell(p);
+      whole.rotation.z = 0.09 * sin(p * TAU * 5) * e;
+      whole.position.y = 0.12 * abs(sin(p * TAU * 2.5)) * e;
+      [beach, bear, block].forEach((t, i) => { t.position.y += 0.2 * abs(sin(p * TAU * 2.5 + i * 0.9)) * e; t.rotation.z += 0.2 * sin(p * TAU * 5 + i * 2) * e; });
+    },
+    (p) => { // peekaboo: the bear ducks into the box and springs out
+      const down = hold(p, 0.05, 0.25, 0.42, 0.5), up = swell(part(p, 0.46, 0.84));
+      bear.position.y += 0.42 * up - 0.95 * down;
+      bear.scale.setScalar(1 - 0.4 * down);
+      bear.rotation.z = 0.14 * sin(part(p, 0.46, 0.84) * TAU);
+      [beach, block].forEach((t, i) => { t.rotation.z += (i ? -0.4 : 0.4) * down; });
+      front.scale.y = 1 - 0.07 * swell(part(p, 0.4, 0.55));
+    },
+    (p) => { // the bear balances the ball on its head
+      const on = hold(p, 0.05, 0.3, 0.7, 0.95), sway = sin(p * TAU * 3) * on;
+      beach.position.x += (0.66 - 0.16 * sway) * on;
+      beach.position.y += 0.96 * on + 0.25 * swell(part(p, 0.05, 0.3)) + 0.25 * swell(part(p, 0.7, 0.95));
+      beach.position.z += 0.12 * on;
+      beach.rotation.z -= TAU * on;
+      bear.rotation.z = 0.12 * sway;
+      bear.position.y -= 0.14 * on;
+      block.rotation.z += 0.1 * sway;
+    },
+    (p) => { // all three dance
+      const e = swell(p), sway = sin(p * TAU * 2) * e;
+      bear.rotation.z = 0.24 * sway;
+      bear.position.y += 0.24 * abs(sway);
+      beach.position.y += 0.3 * abs(sin(p * TAU * 2 + 1.2)) * e;
+      block.position.y += 0.3 * abs(sin(p * TAU * 2 - 1.2)) * e;
+      beach.rotation.z -= 0.5 * sway;
+      block.rotation.z -= 0.5 * sway;
+      whole.rotation.z = -0.05 * sway;
+      thump(p);
+    },
+  ]);
 }

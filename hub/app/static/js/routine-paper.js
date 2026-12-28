@@ -68,10 +68,36 @@ const bow = (size, color, x, y, z, turn = 0, knot = C.blush) => {
   return group([cut(smooth(wing), color), cut(smooth(flip(wing)), color), cut(oval(0.075, 0.085), knot, 0.05)], { pos: [x, y, z], rot: [0, 0, turn], scale: size });
 };
 
+/* ---------- Shows ---------- */
+/** 0, then 1 between `b` and `c`, then 0 again: for a move that is made, held and undone. */
+const hold = (p, a, b, c, d) => ease(part(p, a, b)) * (1 - ease(part(p, c, d)));
+
+/** Several shows for one picture; the stage picks one at random on a tap, and the first plays when the page opens.
+    Before every frame each piece goes back to how it was built, so a show only adds its own moves and must fade them out by p = 1.
+    `settle(p, done, justDone)` is for pictures that look different once their step is done; it runs before every show. */
+function shows(whole, list, settle = () => {}) {
+  const rest = [];
+  whole.traverse((n) => rest.push([n, n.position.clone(), n.rotation.clone(), n.scale.clone(), n.visible]));
+  return {
+    group: whole,
+    shows: list.length,
+    tick(p, done = false, justDone = false, show = 0) {
+      rest.forEach(([n, position, rotation, scale, visible]) => {
+        n.position.copy(position);
+        n.rotation.copy(rotation);
+        n.scale.copy(scale);
+        n.visible = visible;
+      });
+      settle(p, done, justDone);
+      if (p > 0 && p < 1) list[show](p);
+    },
+  };
+}
+
 /** Paper bubbles that swell, drift up and pop during the show; none at rest. */
 function bubbles(spots, rise = 1.1) {
   const all = spots.map(([x, y, z, r]) => group([cut(oval(r, r, 30), "#d6f3ff"), cut(oval(r * 0.26, r * 0.2, 12), C.white, 0.04, { x: -r * 0.35, y: r * 0.4, turn: 0.6 })], { pos: [x, y, z] }));
-  all.forEach((b) => b.children.forEach((m) => { m.castShadow = false; })); // light as air
+  all.forEach((b) => { b.children.forEach((m) => { m.castShadow = false; }); b.visible = false; }); // light as air
   return {
     group: group(all),
     tick(p) {
@@ -86,5 +112,5 @@ function bubbles(spots, rise = 1.1) {
 }
 
 export {
-  THREE, TAU, C, swell, part, ease, group, smooth, flip, mirror, oval, box, arc, strip, curve, starry, cut, star, eye, cheek, mouth, face, bow, bubbles,
+  THREE, TAU, C, swell, part, ease, group, smooth, flip, mirror, oval, box, arc, strip, curve, starry, cut, star, eye, cheek, mouth, face, bow, hold, shows, bubbles,
 };

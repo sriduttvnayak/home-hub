@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Contact sheet of the routine pictures, served by preview.py at /pictures. One row per step, one column per moment. -->
+<!-- Contact sheet of the routine pictures, served by preview.py at /pictures. One row per step and show, one column per moment. -->
 <meta charset="utf-8">
 <title>Routine pictures</title>
 <style>
@@ -26,14 +26,15 @@
   const every = (await (await fetch("/api/routine")).json()).routines.flatMap((r) => r.steps.map((s) => s.id));
   const ids = list("ids", every.join()), at = list("at", "0,0.4").map(Number);
   const sheet = document.getElementById("sheet"), stage = createStage(await loadArt(ask.get("style") || undefined)), builds = [], draws = [];
-  const across = ids.length > 4 && at.length < 4 ? 2 : 1; // two steps side by side keeps a long sheet on one screen
+  const pick = ask.get("show") || "0", showsOf = pick === "all" ? [0, 1, 2, 3, 4, 5] : pick.split(",").map(Number);
+  const across = ids.length * showsOf.length > 4 && at.length < 4 ? 2 : 1; // two steps side by side keeps a long sheet on one screen
   sheet.style.gridTemplateColumns = `repeat(${at.length * across}, 1fr)`;
   const SHOW_MS = 2800; // as in routine3d.js
 
-  for (const id of ids) for (const p of at) {
+  for (const id of ids) for (const show of showsOf) for (const p of at) {
     const cell = document.createElement("div"), canvas = document.createElement("canvas"), label = document.createElement("span");
     cell.className = `cell ${id[0]}`;
-    label.textContent = `${id} ${Math.round(p * 100)}%`;
+    label.textContent = `${id} #${show} ${Math.round(p * 100)}%`;
     cell.append(canvas, label);
     sheet.append(cell);
     stage.add(id, canvas);
@@ -41,9 +42,9 @@
     const a = performance.now();
     stage.resize();
     while (queue.length) { tick(); now += 40; }
-    if (p === at[0]) builds.push([Math.round(performance.now() - a), id]);
+    if (p === at[0] && show === showsOf[0]) builds.push([Math.round(performance.now() - a), id]);
     if (p > 0) {
-      stage.play(id, { celebrate: ask.has("done") });
+      stage.play(id, { celebrate: ask.has("done"), show });
       tick();
       now += SHOW_MS * p;
       const b = performance.now();

@@ -1,7 +1,8 @@
 /* Which style the routine pictures are drawn in. Each style is a table of makers by step id without its routine prefix, so
    "m-teeth" and "b-teeth" share one picture; a full id such as "b-milk" gives one step its own.
-   Each maker returns { group, tick(p, done, justDone) }: p runs 0..1 through one short show, and 0 and 1 are the same resting pose.
-   Most ignore the other two: `done` is whether the step is finished, `justDone` whether this show is for finishing it. */
+   Each maker returns { group, shows, tick(p, done, justDone, show) }: p runs 0..1 through one short show, and 0 and 1 are the
+   same resting pose. `done` is whether the step is finished, `justDone` whether this show is for finishing it; most ignore both.
+   `show` picks one of `shows` different animations; the low-poly backups have one and leave `shows` out. */
 const STYLE = "paper"; // or "lowpoly"
 const STYLES = { paper: () => import("./routine-paper-models.js"), lowpoly: () => import("./routine-lowpoly.js") };
 
