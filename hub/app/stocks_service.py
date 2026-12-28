@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -54,12 +54,21 @@ US_MARKET_HOLIDAYS = {
 }
 
 
+def _is_trading_day(ny: datetime) -> bool:
+    return ny.weekday() < 5 and ny.date().isoformat() not in US_MARKET_HOLIDAYS
+
+
 def compute_us_market_state(latest_trade_ts: Optional[int] = None) -> str:
     """Return 'Open' ONLY when US equity market is genuinely open (non-holiday, regular hours)."""
     ny = datetime.now(ZoneInfo("America/New_York"))
-    if ny.weekday() >= 5 or ny.date().isoformat() in US_MARKET_HOLIDAYS:
-        return "Closed"
     mins = ny.hour * 60 + ny.minute
+    # Overnight session (Nasdaq / NYSE Arca since Dec 6, 2026): 9 PM-4 AM ET, part of the next day's trade date
+    if mins >= 21 * 60:
+        return "Overnight" if _is_trading_day(ny + timedelta(days=1)) else "Closed"
+    if not _is_trading_day(ny):
+        return "Closed"
+    if mins < 4 * 60:
+        return "Overnight"
     if 9 * 60 + 30 <= mins < 16 * 60:
         # Extra safety: if Yahoo's last regular trade timestamp is >35 min stale (e.g. early close), mark Closed
         if latest_trade_ts:
@@ -72,6 +81,20 @@ def compute_us_market_state(latest_trade_ts: Optional[int] = None) -> str:
     if 16 * 60 <= mins < 20 * 60:
         return "After Hours"
     return "Closed"
+
+
+# The Yahoo price we show only moves in regular hours (its feed has no overnight session as of Dec 2026); the extra 20 min lets delayed feeds publish the final close
+_POLL_START = time(9, 30)
+_POLL_END = time(16, 20)
+_INCOMPLETE_RETRY = timedelta(minutes=30)
+
+
+def _last_poll_end(ny: datetime) -> datetime:
+    """Most recent moment at which a session's final prices were available."""
+    end = ny.replace(hour=_POLL_END.hour, minute=_POLL_END.minute, second=0, microsecond=0)
+    while end > ny or not _is_trading_day(end):
+        end -= timedelta(days=1)
+    return end
 
 
 async def _fetch_one_quote(
@@ -169,10 +192,25 @@ class StocksService:
                 logger.warning("Failed reading stocks config: %s", exc)
         return PINNED_TICKERS, WATCHLIST_TICKERS, DEFAULT_RAIL_SYMBOLS
 
+    def needs_refresh(self, now: Optional[datetime] = None) -> bool:
+        """False when the cached quotes are already final, i.e. the market is closed and we have its last close."""
+        sync = (self._latest or {}).get("_sync") or {}
+        pinned_cfg, watch_cfg, _ = self._load_ticker_config()
+        if sync.get("tickers") != [list(t) for t in pinned_cfg + watch_cfg]:
+            return True  # nothing cached yet, or stocks.yaml was edited
+        ny = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+        # Clock-based on purpose: at 9:30 the last trade is yesterday's, so compute_us_market_state() says Closed
+        if _is_trading_day(ny) and _POLL_START <= ny.time() < _POLL_END:
+            return True
+        synced = datetime.fromisoformat(self._latest["synced_at_utc"].replace("Z", "+00:00"))
+        if synced < _last_poll_end(ny):
+            return True
+        return not sync.get("complete") and ny - synced >= _INCOMPLETE_RETRY
+
     def get_cached(self) -> Dict[str, Any]:
         _, _, rail_symbols = self._load_ticker_config()
         if self._latest:
-            out = dict(self._latest)
+            out = {k: v for k, v in self._latest.items() if k != "_sync"}
             latest_ts = max(
                 (t.get("market_time") or 0 for t in (out.get("pinned") or [])),
                 default=0,
@@ -230,10 +268,14 @@ class StocksService:
             "pinned": pinned,
             "watchlist": watchlist,
             "rail_symbols": rail_symbols,
+            "_sync": {
+                "tickers": [list(t) for t in pinned_cfg + watch_cfg],
+                "complete": all(q is not None for q in [*pinned_res, *watch_res]),
+            },
         }
         self._latest = payload
         try:
             self.cache_file.write_text(json.dumps(payload), encoding="utf-8")
         except Exception:
             pass
-        return payload
+        return self.get_cached()

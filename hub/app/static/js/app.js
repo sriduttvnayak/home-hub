@@ -5,7 +5,11 @@ import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar } from
 import { renderDyson, renderWinix, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
 
 /* ---------- API Calls ---------- */
+const isAwake = () => $("night-overlay").classList.contains("hidden");
+let lastHealthAt = 0;
+
 async function fetchHealth() {
+  lastHealthAt = Date.now();
   try {
     const res = await fetch("/api/health", { cache: "no-store" });
     if (!res.ok) throw new Error("health failed");
@@ -218,7 +222,7 @@ function bindEvents() {
 
   // While actively viewing the Around tab, re-check commute freshness every 15 min (server enforces TTL)
   setInterval(() => {
-    if (state.activeTab === "around" && $("night-overlay").classList.contains("hidden")) {
+    if (state.activeTab === "around" && isAwake()) {
       maybeRefreshCommuteOnTab();
     }
   }, 15 * 60 * 1000);
@@ -365,13 +369,17 @@ setTimeout(() => {
   tickClock();
   setInterval(tickClock, 60000);
 }, msToNextMinute);
-setInterval(fetchHealth, 60000);
+setInterval(() => {
+  // Every minute while awake, every 10 min behind the black night screen
+  if (isAwake() || Date.now() - lastHealthAt >= 10 * 60 * 1000) fetchHealth();
+}, 60000);
 setInterval(() => {
   // Never load the map behind the black night screen; tickClock() restores it in the morning
-  if (state.activeTab === "around" && $("night-overlay").classList.contains("hidden")) ensureWindyMap(false);
+  if (state.activeTab === "around" && isAwake()) ensureWindyMap(false);
 }, 60 * 60 * 1000); // checks hourly; only actually reloads Windy once every 6 hours
 setInterval(() => {
-  if (state.calMode === "today" && state.stocks && (state.stocks.watchlist || []).length > 3) {
+  const visible = isAwake() && state.activeTab === "family" && state.calMode === "today";
+  if (visible && state.stocks && (state.stocks.watchlist || []).length > 3) {
     state.stocksPage += 1;
     renderWatchlistPage();
   }

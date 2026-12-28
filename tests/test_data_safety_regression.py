@@ -183,6 +183,10 @@ class TestMqttPoisonMessages(unittest.TestCase):
 
 
 class TestWyzePlugSelection(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
     def _set_power(self, plug_name: str) -> tuple:
         switched: list = []
         logins: list = []
@@ -205,8 +209,8 @@ class TestWyzePlugSelection(unittest.TestCase):
 
         async def run() -> dict:
             svc = WyzePlugService(
-                Settings(_env_file=None, wyze_email="e", wyze_password="p", wyze_key_id="k",
-                         wyze_api_key="a", wyze_plug_name=plug_name)
+                Settings(_env_file=None, cache_dir=self._tmp.name, wyze_email="e", wyze_password="p",
+                         wyze_key_id="k", wyze_api_key="a", wyze_plug_name=plug_name)
             )
             return await svc.set_power(True)
 
@@ -269,10 +273,101 @@ class TestPlugSwitchResponse(unittest.TestCase):
         self.assertEqual(res.json()["result"], "failed")
 
 
+class TestWyzeSavedSession(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.file = Path(self._tmp.name) / "wyze_session.json"
+        self.logins = 0
+        self.valid = {"TOKEN-1"}
+        self.failure: Exception = None
+
+    def _status(self, **overrides) -> dict:
+        """Start a fresh service (a hub restart) and read the plug once."""
+        test = self
+
+        class FakeClient:
+            def __init__(self, token=None) -> None:
+                def list_plugs() -> list:
+                    if test.failure:
+                        raise test.failure
+                    if token not in test.valid:
+                        raise RuntimeError("The access token has expired. Please refresh the token and try again.")
+                    prop = types.SimpleNamespace(value=True)
+                    return [types.SimpleNamespace(nickname="P", mac="m", is_online=True, switch_state=prop,
+                                                  product=types.SimpleNamespace(model="X"))]
+
+                self.plugs = types.SimpleNamespace(list=list_plugs)
+
+            def login(self, **_kw) -> dict:
+                test.logins += 1
+                return {"access_token": f"TOKEN-{test.logins}"}
+
+        creds = {"wyze_email": "me@test", "wyze_password": "SEC_PW", "wyze_key_id": "SEC_KID",
+                 "wyze_api_key": "SEC_KEY", "wyze_plug_name": "", **overrides}
+
+        async def run() -> dict:
+            return await WyzePlugService(Settings(_env_file=None, cache_dir=self._tmp.name, **creds)).refresh()
+
+        with patch("wyze_sdk.Client", FakeClient):
+            return asyncio.run(run())
+
+    def test_restarts_reuse_one_login(self) -> None:
+        for _ in range(4):
+            self.assertIs(self._status()["is_on"], True)
+        self.assertEqual(self.logins, 1)
+
+    def test_session_file_is_private_and_holds_no_credentials(self) -> None:
+        out = self._status()
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([p.name for p in self.file.parent.iterdir()], [self.file.name])
+        text = self.file.read_text(encoding="utf-8")
+        for secret in ("me@test", "SEC_PW", "SEC_KID", "SEC_KEY"):
+            self.assertNotIn(secret, text)
+        self.assertNotIn("TOKEN-1", json.dumps(out))
+
+    def test_rejected_session_logs_in_once_and_is_replaced(self) -> None:
+        self._status()
+        self.valid = {"TOKEN-2"}
+        self.assertIs(self._status()["is_on"], True)
+        self.assertIs(self._status()["is_on"], True)
+        self.assertEqual(self.logins, 2)
+
+    def test_outage_or_rate_limit_keeps_session_and_does_not_log_in(self) -> None:
+        import requests
+
+        self._status()
+        down = requests.exceptions.HTTPError("503", response=types.SimpleNamespace(status_code=503))
+        for failure in (requests.exceptions.ConnectionError("no route"), requests.exceptions.ReadTimeout("slow"),
+                        RuntimeError("429 Client Error: Too Many Requests"), down):
+            self.failure = failure
+            self.assertIsNotNone(self._status()["error"])
+        self.failure = None
+        self.assertIs(self._status()["is_on"], True)
+        self.assertEqual(self.logins, 1)
+
+    def test_wrong_plug_name_does_not_log_in_again(self) -> None:
+        self._status()
+        self.assertIn("No plug named", self._status(wyze_plug_name="Typo")["error"])
+        self.assertEqual(self.logins, 1)
+
+    def test_changed_credentials_or_corrupt_file_start_a_new_session(self) -> None:
+        self.valid = {"TOKEN-1", "TOKEN-2", "TOKEN-3"}
+        self._status()
+        self._status(wyze_api_key="NEW_KEY")
+        self.assertEqual(self.logins, 2)
+        self.file.write_text("{broken", encoding="utf-8")
+        self.assertIs(self._status()["is_on"], True)
+        self.assertEqual(self.logins, 3)
+
+
 class TestWyzeRateLimit(unittest.TestCase):
     def _login_attempts(self, error: Exception) -> int:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
         async def run() -> int:
-            svc = WyzePlugService(Settings(_env_file=None))
+            svc = WyzePlugService(Settings(_env_file=None, cache_dir=tmp.name))
             with patch.object(svc, "_login_and_find_plug_sync", side_effect=error) as login:
                 for call in (lambda: svc._set_power_sync(True), svc._refresh_status_sync):
                     with self.assertRaises(type(error)):

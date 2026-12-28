@@ -101,7 +101,7 @@ class TestStocksMarketStateUnit(unittest.TestCase):
 
     def test_intraday_phase_boundaries(self) -> None:
         # Regular Tuesday (2026-12-29)
-        self.assertEqual(self._state_at(datetime(2026, 12, 29, 3, 59, tzinfo=NY)), "Closed")
+        self.assertEqual(self._state_at(datetime(2026, 12, 29, 3, 59, tzinfo=NY)), "Overnight")
         self.assertEqual(self._state_at(datetime(2026, 12, 29, 4, 0, tzinfo=NY)), "Pre-Market")
         self.assertEqual(self._state_at(datetime(2026, 12, 29, 9, 29, tzinfo=NY)), "Pre-Market")
         self.assertEqual(self._state_at(datetime(2026, 12, 29, 9, 30, tzinfo=NY)), "Open")

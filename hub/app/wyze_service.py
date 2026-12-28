@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
+import os
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .config import Settings
@@ -30,7 +34,7 @@ _AUTH_ERROR_MARKERS = (
 
 
 class PlugNotFoundError(RuntimeError):
-    """WYZE_PLUG_NAME is set but matches no plug on the account."""
+    """The account has no plugs, or none matching WYZE_PLUG_NAME."""
 
 
 def is_auth_or_expiry_error(exc: Exception) -> bool:
@@ -50,6 +54,20 @@ def is_rate_limited(exc: Exception) -> bool:
     """True when Wyze is refusing requests because there were too many (HTTP 429)."""
     status = getattr(getattr(exc, "response", None), "status_code", None)
     return status == 429 or "too many requests" in str(exc).lower()
+
+
+def _is_session_rejected(exc: Exception) -> bool:
+    """True when Wyze answered and refused the saved session (so a new login could help).
+
+    Connection problems, rate limits and Wyze outages say nothing about the session, and logging in
+    during them only burns login attempts.
+    """
+    import requests
+
+    if is_rate_limited(exc) or isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+        return False
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return not (isinstance(status, int) and status >= 500)
 
 
 def _read_is_on(plug: Any) -> Optional[bool]:
@@ -96,6 +114,8 @@ class WyzePlugService:
         self.settings = settings
         self._lock = asyncio.Lock()
         self._client: Any = None
+        # Reused across restarts, because Wyze rate-limits logins. Holds an account token: keep it private
+        self.session_file = Path(settings.cache_dir) / "wyze_session.json"
         self._plug_mac: Optional[str] = None
         self._plug_model: Optional[str] = None
         self._plug_name: Optional[str] = None
@@ -126,6 +146,54 @@ class WyzePlugService:
         out.update(compute_key_expiry(self.settings.wyze_key_created_date))
         return out
 
+    def _account_key(self) -> str:
+        """Ties a saved session to the configured credentials without storing them."""
+        s = self.settings
+        raw = "|".join(v.strip() for v in (s.wyze_email, s.wyze_key_id, s.wyze_api_key))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def _load_session(self) -> Optional[str]:
+        try:
+            saved = json.loads(self.session_file.read_text(encoding="utf-8"))
+            if saved["account"] == self._account_key():
+                return saved["access_token"] or None
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            logger.warning("Ignoring unreadable Wyze session file (%s)", type(exc).__name__)
+        return None
+
+    def _save_session(self, token: str) -> None:
+        tmp = self.session_file.with_suffix(".tmp")
+        try:
+            self.session_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp.unlink(missing_ok=True)
+            # Created owner-only from the start, then swapped in whole
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"account": self._account_key(), "access_token": token}, f)
+            os.replace(tmp, self.session_file)
+        except OSError as exc:
+            logger.warning("Could not save Wyze session (%s); restarts will log in again", type(exc).__name__)
+
+    def _connect_sync(self) -> None:
+        """Reuse the saved session; log in only if there is none or Wyze rejects it."""
+        token = self._load_session()
+        if token:
+            from wyze_sdk import Client
+
+            try:
+                self._find_plug_sync(Client(token=token))
+                return
+            except PlugNotFoundError:
+                raise  # the session works; the plug name is the problem
+            except Exception as exc:
+                if not _is_session_rejected(exc):
+                    raise
+                logger.info("Saved Wyze session was rejected; logging in again")
+                self.session_file.unlink(missing_ok=True)
+        self._login_and_find_plug_sync()
+
     def _login_and_find_plug_sync(self) -> None:
         from wyze_sdk import Client
 
@@ -138,10 +206,13 @@ class WyzePlugService:
         token = resp.get("access_token") if isinstance(resp, dict) else getattr(resp, "data", {}).get("access_token")
         if not token:
             raise RuntimeError("Wyze login did not return an access_token")
-        client = Client(token=token)
+        self._save_session(token)
+        self._find_plug_sync(Client(token=token))
+
+    def _find_plug_sync(self, client: Any) -> None:
         plugs = client.plugs.list()
         if not plugs:
-            raise RuntimeError("No Wyze Smart Plugs found on this account")
+            raise PlugNotFoundError("No Wyze Smart Plugs found on this account")
 
         target_name = self.settings.wyze_plug_name.strip().lower()
         chosen = None
@@ -170,7 +241,7 @@ class WyzePlugService:
 
     def _ensure_client_sync(self) -> None:
         if self._client is None or not self._plug_mac or not self._plug_model:
-            self._login_and_find_plug_sync()
+            self._connect_sync()
 
     def _set_power_sync(self, turn_on: bool) -> Dict[str, Any]:
         for attempt in range(2):

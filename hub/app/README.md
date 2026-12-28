@@ -25,7 +25,11 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 ## Gotchas
 
 - **Night Mode / Idle gating (`main.py`):** `_should_poll_cloud()` skips Calendar, Weather, Winix, and Stocks polling during 10 PM–6 AM local time or when `ws_manager.has_clients()` is `False` (once cached data exists; demo events don't count). A skipped poll is rechecked every 30s, so data refreshes soon after a dashboard connects or Night Mode ends.
+- **Stocks (`needs_refresh`):** fetched every 5 min from 9:30 AM to 4:20 PM ET on trading days, then left alone until the next session. The label also covers Pre-Market, After Hours and Overnight (9 PM–4 AM ET), but Yahoo's feed has no overnight prices. Incomplete syncs retry every 30 min; editing `stocks.yaml` triggers a refetch.
+- **Winix:** the device list (a six-call sign-in) is kept in memory for 24h; polls only read each purifier's status. A silent purifier shortens that to 1h, and `POST /api/winix/refresh` re-lists immediately.
+- **Refresh intervals:** `*_REFRESH_SECONDS` in the Pi's `.env` override the defaults in `config.py`, and deploys never change `.env`.
 - **Plug state (`_plug_loop`):** rechecked every 5 min under the same gating (read-only, never switches the plug); stops after an auth failure until a manual refresh or plug action succeeds.
+- **Wyze session:** saved to `CACHE_DIR/wyze_session.json` (mode 600) and reused across restarts, because Wyze rate-limits logins. The hub logs in again only if the credentials change or Wyze rejects the session.
 - **Plug switching (`POST /api/plug/on|off`):** returns `result` (`ok`/`failed`) and `message`; failures also use HTTP 502 (Wyze) or 503 (not configured). Shortcuts must check `result`, because they ignore the HTTP status.
 - **Commute refresh (`POST /api/commute/refresh`):** `?source=tab` respects TTL and per-route schedules; `?source=manual` passes `force_live=True` with a 60s debounce.
 - **SIM vs real pond data:** SIM rows are hidden from state and charts while real hardware has reported in the last 7 days (`include_sim=true` on `/api/pond/history` still returns them).

@@ -26,7 +26,7 @@ from .dyson_service import DysonService
 from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from .pi_metrics import read_pi_metrics as _read_pi_metrics
 from .sim_publisher import build_sim_payloads, generate_seed_series
-from .stocks_service import StocksService, compute_us_market_state
+from .stocks_service import StocksService
 from .weather_service import WeatherService
 from .winix_service import WinixService
 from .wyze_service import WyzePlugService
@@ -180,19 +180,21 @@ async def _plug_loop() -> None:
 
 
 async def _stocks_loop() -> None:
+    shown_state = None
     while True:
         polled = True
         try:
-            has_cache = bool((stocks_service.get_cached() or {}).get("synced_at_utc"))
-            polled = _should_poll_cloud(has_cache)
+            data = stocks_service.get_cached() or {}
+            polled = _should_poll_cloud(bool(data.get("synced_at_utc"))) and stocks_service.needs_refresh()
             if polled:
                 data = await stocks_service.refresh()
+            # Without a fetch, still tell dashboards when the label changes (e.g. After Hours -> Closed)
+            if polled or data.get("market_state") != shown_state:
+                shown_state = data.get("market_state")
                 await ws_manager.broadcast({"type": "stocks_update", "data": data})
         except Exception as exc:
             logger.warning("Stocks loop error: %s", exc)
-        # Poll every 3 min while US market is open/extended, every 15 min when closed
-        interval = 180 if compute_us_market_state() != "Closed" else 900
-        await asyncio.sleep(_poll_delay(polled, interval))
+        await asyncio.sleep(_poll_delay(polled, settings.stocks_refresh_seconds))
 
 
 async def _commute_loop() -> None:
@@ -340,7 +342,7 @@ async def api_winix() -> Dict[str, Any]:
 
 @app.post("/api/winix/refresh")
 async def api_winix_refresh() -> Dict[str, Any]:
-    data = await winix_service.refresh()
+    data = await winix_service.refresh(rediscover=True)
     await ws_manager.broadcast({"type": "winix_update", "data": data})
     return data
 

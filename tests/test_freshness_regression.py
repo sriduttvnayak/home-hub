@@ -21,11 +21,13 @@ HUB_DIR = REPO_ROOT / "hub"
 if str(HUB_DIR) not in sys.path:
     sys.path.insert(0, str(HUB_DIR))
 
-from app import commute_service, main
+from app import commute_service, main, winix_service
 from app.calendar_service import CalendarService, _parse_ics_bytes
 from app.commute_service import CommuteService
 from app.config import CalendarSource, Settings
 from app.db import HubDatabase
+from app.stocks_service import StocksService, compute_us_market_state
+from app.winix_service import WinixService
 
 _RealAsyncClient = httpx.AsyncClient
 
@@ -208,7 +210,14 @@ class TestPollGating(unittest.TestCase):
 
     @staticmethod
     def _service(cached: dict):
-        return types.SimpleNamespace(get_cached=lambda: cached, refresh=AsyncMock(return_value=cached))
+        return types.SimpleNamespace(
+            get_cached=lambda: cached, refresh=AsyncMock(return_value=cached), needs_refresh=lambda: True
+        )
+
+    def test_closed_market_skips_fetching(self) -> None:
+        svc = self._service({"synced_at_utc": "x"})
+        svc.needs_refresh = lambda: False
+        self.assertEqual(self._run_loop("stocks", svc, [True, True])[0], 0)
 
     def test_skipped_poll_retries_soon_after_dashboard_connects(self) -> None:
         for name, cached in (
@@ -238,7 +247,7 @@ class TestPollGating(unittest.TestCase):
         self.assertEqual(self._run_loop("calendar", self._service(demo), [False])[0], 1)
 
 
-_NODE_HARNESS = """
+_NODE_SETUP = """
 const els = {};
 const mkEl = () => {
   const cls = new Set();
@@ -254,13 +263,15 @@ const mkEl = () => {
 globalThis.document = {
   getElementById: (id) => (els[id] ??= mkEl()), querySelectorAll: () => [], createElement: mkEl,
 };
-const hourly = [];
-globalThis.setInterval = (fn, ms) => { if (ms === 3600000) hourly.push(fn); return 0; };
+const timers = {};
+globalThis.setInterval = (fn, ms) => { (timers[ms] ??= []).push(fn); return 0; };
+const fire = (ms) => timers[ms].forEach((f) => f());
 globalThis.setTimeout = () => 0;
 globalThis.requestAnimationFrame = () => 0;
 globalThis.window = { location: { protocol: "http:", host: "hub" }, addEventListener() {} };
 globalThis.sessionStorage = { getItem: () => null, setItem() {} };
-globalThis.fetch = () => Promise.reject(new Error("offline"));
+const calls = [];
+globalThis.fetch = (url) => { calls.push(url); return Promise.reject(new Error("offline")); };
 globalThis.WebSocket = class {};
 let clock;
 const RealDate = Date;
@@ -272,35 +283,197 @@ const at = (day, h, m) => { clock = new RealDate(2026, 6, day, h, m).getTime(); 
 at(10, 21, 0);
 await import("./app.js"); // same entry point as index.html
 const { tickClock, switchTab, state } = await import("./core.js");
-const map = () => (String(els["windy-iframe"].src).includes("windy.com") ? "loaded" : "blank");
 const out = {};
+"""
+
+_NODE_MAP = """
+const map = () => (String(els["windy-iframe"].src).includes("windy.com") ? "loaded" : "blank");
 switchTab("around"); tickClock(); out.evening = map();
 at(10, 22, 0); tickClock(); out.nightStart = map();
-at(10, 23, 30); hourly.forEach((f) => f()); out.nightHourly = map();
+at(10, 23, 30); fire(3600000); out.nightHourly = map();
 state.nightPeekUntil = clock + 15000; tickClock(); out.nightPeek = map();
 state.nightPeekUntil = 0;
 at(11, 6, 0); tickClock(); out.morning = map();
 switchTab("family"); tickClock(); out.otherTab = map();
+"""
+
+_NODE_IDLE = """
+state.stocks = { watchlist: Array.from({ length: 9 }, (_, i) => ({
+  symbol: "T" + i, display: "T" + i, name: "T", price: 1, change: 0, change_pct: 0, sparkline: [],
+})) };
+const turned = () => { const before = state.stocksPage; fire(8000); return state.stocksPage !== before; };
+const healthCalls = (minutes) => {
+  const before = calls.filter((u) => u === "/api/health").length;
+  for (let i = 0; i < minutes; i++) { clock += 60000; fire(60000); }
+  return calls.filter((u) => u === "/api/health").length - before;
+};
+switchTab("family"); state.calMode = "today"; tickClock();
+out.watchlistVisible = turned();
+switchTab("robops"); out.watchlistOtherTab = turned();
+switchTab("family"); out.healthAwake = healthCalls(20);
+at(10, 23, 0); tickClock(); out.watchlistNight = turned();
+out.healthNight = healthCalls(60);
+at(11, 6, 0); tickClock(); out.healthMorning = healthCalls(1);
+"""
+
+_NODE_END = """
 console.log(JSON.stringify(out));
 process.exit(0);
 """
 
 
+def _run_frontend(scenario: str) -> dict:
+    """Run the real frontend modules in Node against a stub DOM and a fake clock."""
+    with tempfile.TemporaryDirectory() as td:
+        for f in (HUB_DIR / "app/static/js").glob("*.js"):
+            shutil.copy(f, td)
+        (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+        (Path(td) / "harness.js").write_text(_NODE_SETUP + scenario + _NODE_END, encoding="utf-8")
+        res = subprocess.run(["node", "harness.js"], cwd=td, capture_output=True, text=True, timeout=30)
+    if res.returncode != 0:
+        raise AssertionError(res.stderr)
+    return json.loads(res.stdout.strip().splitlines()[-1])
+
+
 class TestNightWindyMap(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_map_stays_unloaded_at_night_and_returns_in_the_morning(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            for f in (HUB_DIR / "app/static/js").glob("*.js"):
-                shutil.copy(f, td)
-            (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
-            (Path(td) / "harness.js").write_text(_NODE_HARNESS, encoding="utf-8")
-            res = subprocess.run(["node", "harness.js"], cwd=td, capture_output=True, text=True, timeout=30)
-        self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(
-            json.loads(res.stdout.strip().splitlines()[-1]),
+            _run_frontend(_NODE_MAP),
             {"evening": "loaded", "nightStart": "blank", "nightHourly": "blank", "nightPeek": "blank",
              "morning": "loaded", "otherTab": "blank"},
         )
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_hidden_watchlist_and_night_check_ins_are_trimmed(self) -> None:
+        self.assertEqual(
+            _run_frontend(_NODE_IDLE),
+            {"watchlistVisible": True, "watchlistOtherTab": False, "healthAwake": 20,
+             "watchlistNight": False, "healthNight": 6, "healthMorning": 1},
+        )
+
+
+class TestStocksOnlyWhileMarketMoves(unittest.TestCase):
+    NY = ZoneInfo("America/New_York")
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg = Settings(_env_file=None, cache_dir=tmp.name, stocks_file=f"{tmp.name}/stocks.yaml")
+
+    def _synced(self, *when: int, failing: str = "") -> StocksService:
+        """A service whose last sync happened at `when` (New York time)."""
+        async def quote(_client, sym, disp, name):
+            return None if sym == failing else {"symbol": sym, "display": disp, "name": name, "price": 1.0}
+
+        svc = StocksService(self.cfg)
+        with patch("app.stocks_service._fetch_one_quote", side_effect=quote):
+            out = asyncio.run(svc.refresh())
+        self.assertNotIn("_sync", out)
+        stamp = datetime(*when, tzinfo=self.NY).astimezone(timezone.utc)
+        svc._latest["synced_at_utc"] = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return svc
+
+    def _needs(self, svc: StocksService, *when: int) -> bool:
+        return svc.needs_refresh(datetime(*when, tzinfo=self.NY))
+
+    def test_overnight_session_label_follows_the_next_trade_date(self) -> None:
+        for when, expected in (
+            ((2026, 12, 27, 20, 59), "Closed"),     # Sunday, before the week opens
+            ((2026, 12, 27, 21, 0), "Overnight"),
+            ((2026, 12, 28, 3, 59), "Overnight"),
+            ((2026, 12, 28, 4, 0), "Pre-Market"),
+            ((2026, 12, 28, 20, 30), "Closed"),     # maintenance pause
+            ((2026, 12, 28, 21, 0), "Overnight"),
+            ((2026, 12, 24, 22, 0), "Closed"),      # next day is Christmas
+            ((2026, 12, 25, 1, 0), "Closed"),
+            ((2027, 1, 18, 21, 0), "Overnight"),    # holiday evening, Tuesday's trade date
+            ((2026, 12, 26, 1, 0), "Closed"),       # Saturday
+        ):
+            fixed = datetime(*when, tzinfo=self.NY)
+            clock = type("FixedDT", (datetime,), {"now": classmethod(lambda cls, tz=None, _f=fixed: _f.astimezone(tz))})
+            with self.subTest(when), patch("app.stocks_service.datetime", clock):
+                self.assertEqual(compute_us_market_state(), expected)
+
+    def test_polls_through_the_session_and_once_after_the_close(self) -> None:
+        svc = self._synced(2026, 12, 28, 9, 0)  # Monday, before the open
+        self.assertFalse(self._needs(svc, 2026, 12, 28, 9, 29))
+        self.assertTrue(self._needs(svc, 2026, 12, 28, 9, 30))
+        self.assertTrue(self._needs(svc, 2026, 12, 28, 16, 19))
+        self.assertTrue(self._needs(self._synced(2026, 12, 28, 16, 18), 2026, 12, 28, 16, 25))
+        done = self._synced(2026, 12, 28, 16, 25)
+        self.assertFalse(self._needs(done, 2026, 12, 28, 18, 0))
+        self.assertFalse(self._needs(done, 2026, 12, 29, 8, 0))
+
+    def test_weekend_and_holiday_need_no_fetch_after_the_last_close(self) -> None:
+        svc = self._synced(2026, 12, 24, 16, 25)  # Thursday; Friday is Christmas
+        for day in (25, 26, 27):
+            self.assertFalse(self._needs(svc, 2026, 12, day, 11, 0))
+        self.assertTrue(self._needs(svc, 2026, 12, 28, 9, 30))
+
+    def test_missed_close_is_caught_up_on_the_weekend(self) -> None:
+        self.assertTrue(self._needs(self._synced(2026, 12, 23, 12, 0), 2026, 12, 26, 11, 0))
+
+    def test_failed_ticker_retries_every_half_hour(self) -> None:
+        svc = self._synced(2026, 12, 26, 11, 0, failing="VTI")
+        self.assertFalse(self._needs(svc, 2026, 12, 26, 11, 10))
+        self.assertTrue(self._needs(svc, 2026, 12, 26, 11, 30))
+
+    def test_no_cache_or_edited_tickers_fetch_even_when_closed(self) -> None:
+        self.assertTrue(self._needs(StocksService(self.cfg), 2026, 12, 26, 11, 0))
+        svc = self._synced(2026, 12, 26, 10, 0)
+        Path(self.cfg.stocks_file).write_text("watchlist:\n  - {symbol: KO}\n", encoding="utf-8")
+        self.assertTrue(self._needs(svc, 2026, 12, 26, 11, 0))
+
+
+class TestWinixDeviceListReuse(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.sign_ins = 0
+        self.status = 200
+        self.clock = 100000.0
+        self.svc = WinixService(
+            Settings(_env_file=None, cache_dir=tmp.name, winix_username="u", winix_password="p")
+        )
+
+    def _refresh(self, **kw) -> dict:
+        def discover(*_a) -> list:
+            self.sign_ins += 1
+            return [{"device_id": "d1", "mac": "m", "alias": "Bedroom", "model": "X", "filter_replace_date": None}]
+
+        def handler(_req: httpx.Request) -> httpx.Response:
+            attrs = {"A02": "1", "A21": "100"}
+            return httpx.Response(self.status, json={"body": {"data": [{"attributes": attrs}]}})
+
+        with patch.object(winix_service, "_discover_winix_devices_sync", side_effect=discover), \
+                patch.object(winix_service, "time", types.SimpleNamespace(monotonic=lambda: self.clock)), \
+                patch.object(winix_service.httpx, "AsyncClient",
+                             lambda **k: _RealAsyncClient(transport=httpx.MockTransport(handler))):
+            return asyncio.run(self.svc.refresh(**kw))
+
+    def test_polls_reuse_the_device_list_for_a_day(self) -> None:
+        for _ in range(5):
+            self.assertEqual(self._refresh()["devices"][0]["power"], "on")
+            self.clock += 900
+        self.assertEqual(self.sign_ins, 1)
+        self.clock += 24 * 3600
+        self._refresh()
+        self.assertEqual(self.sign_ins, 2)
+
+    def test_manual_refresh_finds_new_devices(self) -> None:
+        self._refresh()
+        self._refresh(rediscover=True)
+        self.assertEqual(self.sign_ins, 2)
+
+    def test_unreachable_device_rechecks_the_list_hourly(self) -> None:
+        self.status = 500
+        for _ in range(4):
+            self.assertIsNotNone(self._refresh()["error"])
+            self.clock += 900
+        self.assertEqual(self.sign_ins, 1)
+        self._refresh()
+        self.assertEqual(self.sign_ins, 2)
 
 
 if __name__ == "__main__":

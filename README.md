@@ -48,13 +48,13 @@ Always-on **Raspberry Pi 5 (8GB)** edge hub serving a three-tab kiosk dashboard 
    cp config/stocks.example.yaml config/stocks.yaml && chmod 600 config/stocks.yaml
    docker compose up -d hub
    ```
-4. **Run tests (123 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
+4. **Run tests (140 tests — unit, regression, security, E2E, reliability, a11y, compatibility):**
    ```bash
-   # Fast randomized check (defaults to 30/123 tests)
+   # Fast randomized check (defaults to 30/140 tests)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py
 
-   # Full shuffled suite (CI runs all 123 on every push/PR)
+   # Full shuffled suite (CI runs all 140 on every push/PR)
    docker run --rm -v "$PWD:/repo:ro" -w /repo -e PYTHONPATH=/repo/hub home-robotics-hub-hub \
      python scripts/run-tests.py --all -v
    ```

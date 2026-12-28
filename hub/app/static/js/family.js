@@ -91,7 +91,7 @@ function renderStocks(data) {
   const msCls =
     ms === "Open"
       ? "badge badge-ok"
-      : ms === "Pre-Market" || ms === "After Hours"
+      : ms === "Pre-Market" || ms === "After Hours" || ms === "Overnight"
       ? "badge badge-warn"
       : "badge badge-muted";
   if (badge) {

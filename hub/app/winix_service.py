@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -236,6 +237,11 @@ def _discover_winix_devices_sync(
     return devices
 
 
+# Listing devices takes a six-call sign-in; reading their status takes one call each and no sign-in
+DEVICE_LIST_TTL_S = 24 * 3600
+DEVICE_LIST_RECHECK_S = 3600  # sooner when a purifier stops answering
+
+
 class WinixService:
     """Polls Winix Smart Wi-Fi air purifiers for filter life % and live air quality."""
 
@@ -246,6 +252,9 @@ class WinixService:
         self.cache_file = self.cache_dir / "winix_cache.json"
         self.token_file = self.cache_dir / "winix_auth.json"
         self._latest: Optional[Dict[str, Any]] = self._load_cache()
+        self._stubs: List[Dict[str, Any]] = []
+        self._stubs_at = 0.0
+        self._stubs_suspect = False
 
     def _load_cache(self) -> Optional[Dict[str, Any]]:
         if self.cache_file.exists():
@@ -281,7 +290,21 @@ class WinixService:
             "error": None,
         }
 
-    async def refresh(self) -> Dict[str, Any]:
+    async def _get_device_stubs(self, rediscover: bool) -> List[Dict[str, Any]]:
+        age = time.monotonic() - self._stubs_at
+        max_age = DEVICE_LIST_RECHECK_S if self._stubs_suspect else DEVICE_LIST_TTL_S
+        if rediscover or not self._stubs or age >= max_age:
+            self._stubs = await asyncio.to_thread(
+                _discover_winix_devices_sync,
+                self.settings.winix_username.strip(),
+                self.settings.winix_password.strip(),
+                self.token_file,
+            )
+            self._stubs_at = time.monotonic()
+        return self._stubs
+
+    async def refresh(self, rediscover: bool = False) -> Dict[str, Any]:
+        """Read every purifier's status; `rediscover` also re-lists the account's devices."""
         if not self.is_configured():
             payload = {
                 "configured": False,
@@ -293,12 +316,7 @@ class WinixService:
             return payload
 
         try:
-            stubs = await asyncio.to_thread(
-                _discover_winix_devices_sync,
-                self.settings.winix_username.strip(),
-                self.settings.winix_password.strip(),
-                self.token_file,
-            )
+            stubs = await self._get_device_stubs(rediscover)
         except Exception as exc:
             logger.warning("Winix account sync failed: %s", safe_error(exc))
             fallback = dict(self._latest) if self._latest else {
@@ -313,6 +331,7 @@ class WinixService:
 
         devices_out: List[Dict[str, Any]] = []
         errors: List[str] = []
+        no_data = False
 
         async with httpx.AsyncClient(timeout=15.0) as client:
             for stub in stubs:
@@ -328,6 +347,7 @@ class WinixService:
                     resp.raise_for_status()
                     body = resp.json().get("body") or {}
                     data_list = body.get("data") or []
+                    no_data = no_data or not data_list
                     attrs = (data_list[0].get("attributes") or {}) if data_list else {}
                     parsed = parse_winix_attributes(
                         attrs,
@@ -340,6 +360,8 @@ class WinixService:
                     logger.warning("Winix status fetch failed for %s: %s", stub["alias"], safe_error(exc))
 
                 devices_out.append({**stub, **parsed})
+
+        self._stubs_suspect = bool(errors) or no_data
 
         # Sort lowest filter remaining first so urgent replacements surface at the top
         devices_out.sort(

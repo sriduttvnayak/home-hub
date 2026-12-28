@@ -1,5 +1,5 @@
 # Copy to config/calendars.yaml (gitignored) and add your read-only calendar feeds.
-# The Hub fetches all enabled feeds every 7 minutes, merges them, deduplicates shared
+# The Hub fetches all enabled feeds every 10 minutes, merges them, deduplicates shared
 # events across people, and serves one color-coded Skylight-style view.
 
 calendars:

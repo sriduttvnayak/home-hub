@@ -64,9 +64,10 @@ class Settings(BaseSettings):
     secondary_city_units: str = "celsius"  # "celsius" | "fahrenheit"
 
     # Refresh cadence (seconds)
-    calendar_refresh_seconds: int = 420  # 7 min (PRD-01: 5–10 min)
-    weather_refresh_seconds: int = 900   # 15 min
+    calendar_refresh_seconds: int = 600  # 10 min (PRD-01: 5–10 min)
+    weather_refresh_seconds: int = 1800  # 30 min
     winix_refresh_seconds: int = 900     # 15 min
+    stocks_refresh_seconds: int = 300    # 5 min, only while the US market is open
 
     # Winix Smart Air Purifiers (optional — set in .env)
     winix_username: str = ""
