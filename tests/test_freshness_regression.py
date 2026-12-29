@@ -450,6 +450,28 @@ class TestBlackScreen(unittest.TestCase):
                     asyncio.run(getattr(main, loop)())
                 self.assertEqual(reads, [0, 2])
 
+    def test_failed_first_thermostat_read_is_repeated_soon_but_only_once(self) -> None:
+        class Stop(BaseException):
+            pass
+
+        failed, refused = {"error": "x", "login_rejected": False}, {"error": "x", "login_rejected": True}
+        for answers, expected in (([failed] * 3, [30, 300, 300]), ([{"error": None}, failed, failed], [300] * 3), ([refused] * 3, [300] * 3)):
+            sleeps = []
+
+            async def sleep(seconds):
+                sleeps.append(seconds)
+                if len(sleeps) == 3:
+                    raise Stop
+
+            service = MagicMock(refresh=AsyncMock(side_effect=answers), mac="")
+            service.get_cached.return_value = {"configured": True}
+            with self.subTest(expected), patch.object(main, "lennox_service", service), patch.object(main.asyncio, "sleep", sleep), \
+                    patch.object(main.settings, "lennox_refresh_seconds", 300), patch.object(main.ws_manager, "broadcast", AsyncMock()), \
+                    patch.object(main, "_should_poll_cloud", return_value=True):
+                with self.assertRaises(Stop):
+                    asyncio.run(main._lennox_loop())
+                self.assertEqual(sleeps, expected)
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_page_reports_when_the_black_screen_comes_and_goes(self) -> None:
         self.assertEqual(_run_frontend(_NODE_SCREEN), {"sent": ["screen:on", "screen:off", "screen:off", "screen:on"]})

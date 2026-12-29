@@ -231,19 +231,22 @@ async def _shark_loop() -> None:
 async def _lennox_loop() -> None:
     tried = False
     while True:
-        polled = False
+        polled = retry_soon = False
         try:
             data = lennox_service.get_cached()
             if data["configured"] and _should_poll_cloud(tried):
-                polled = tried = True
+                first, polled, tried = not tried, True, True
                 known = bool(lennox_service.mac)
-                await ws_manager.broadcast({"type": "lennox_update", "data": await lennox_service.refresh()})
+                data = await lennox_service.refresh()
+                # Right after a start the internet may not answer yet: try once more soon, but never repeat a refused login
+                retry_soon = first and bool(data.get("error")) and not data.get("login_rejected")
+                await ws_manager.broadcast({"type": "lennox_update", "data": data})
                 if lennox_service.mac and not known and devices_service.is_configured():
                     # The device list was read before Lennox answered, so add the thermostat now
                     await ws_manager.broadcast({"type": "devices_update", "data": await devices_service.refresh()})
         except Exception as exc:
             logger.warning("Lennox loop error: %s", exc)
-        await asyncio.sleep(_poll_delay(polled, settings.lennox_refresh_seconds))  # also picks up a new login soon
+        await asyncio.sleep(_poll_delay(polled and not retry_soon, settings.lennox_refresh_seconds))  # also picks up a new login soon
 
 
 async def _devices_loop() -> None:
