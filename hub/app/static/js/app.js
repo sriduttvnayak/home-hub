@@ -2,7 +2,7 @@ import { state, $, fmtUptime, tickClock, switchTab, setFamilyView, isMemberOpen,
 import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
 import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar } from "./family.js";
-import { renderDyson, renderWinix, renderVacuum, renderThermostat, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
+import { renderDyson, renderWinix, renderThermostat, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
 import { renderDevices, showOpsSection, toggleHouseLabels } from "./devices.js";
 import { renderTodos, applyThemes } from "./todo.js";
 import { renderRoutine } from "./routine.js";
@@ -11,7 +11,7 @@ import { renderRoutine } from "./routine.js";
 const isAwake = () => $("night-overlay").classList.contains("hidden");
 let lastHealthAt = 0;
 let socket = null;
-const HOUSE_IDLE_MS = 5 * 60 * 1000;
+const IDLE_MS = 5 * 60 * 1000;
 let touchedAt = Date.now();
 
 /** Tell the hub whether the black night screen is showing, so it can stop refreshing the devices meanwhile. */
@@ -107,12 +107,11 @@ function renderFamilyTodos(data) {
 async function initialLoad() {
   await fetchHealth();
   try {
-    const [calRes, weatherRes, winixRes, dysonRes, sharkRes, lennoxRes, devicesRes, stocksRes, commuteRes, plugRes, pondRes, todoRes, routineRes] = await Promise.all([
+    const [calRes, weatherRes, winixRes, dysonRes, lennoxRes, devicesRes, stocksRes, commuteRes, plugRes, pondRes, todoRes, routineRes] = await Promise.all([
       fetch("/api/calendar"),
       fetch("/api/weather"),
       fetch("/api/winix"),
       fetch("/api/dyson"),
-      fetch("/api/shark"),
       fetch("/api/lennox"),
       fetch("/api/devices"),
       fetch("/api/stocks"),
@@ -127,7 +126,6 @@ async function initialLoad() {
     if (dysonRes.ok) state.dyson = await dysonRes.json();
     if (winixRes.ok) renderWinix(await winixRes.json());
     else if (state.dyson) renderDyson(state.dyson);
-    if (sharkRes.ok) renderVacuum(await sharkRes.json());
     if (lennoxRes.ok) renderThermostat(await lennoxRes.json());
     if (devicesRes.ok) renderDevices(await devicesRes.json());
     if (stocksRes.ok) renderStocks(await stocksRes.json());
@@ -165,7 +163,6 @@ function connectWebSocket() {
         renderWeather(msg.data.weather);
         if (msg.data.dyson) state.dyson = msg.data.dyson;
         renderWinix(msg.data.winix);
-        renderVacuum(msg.data.shark);
         renderThermostat(msg.data.lennox);
         renderDevices(msg.data.devices);
         renderStocks(msg.data.stocks);
@@ -184,8 +181,6 @@ function connectWebSocket() {
         renderDyson(msg.data);
       } else if (msg.type === "devices_update") {
         renderDevices(msg.data);
-      } else if (msg.type === "shark_update") {
-        renderVacuum(msg.data);
       } else if (msg.type === "lennox_update") {
         renderThermostat(msg.data);
       } else if (msg.type === "stocks_update") {
@@ -222,6 +217,18 @@ function connectWebSocket() {
 }
 
 /* ---------- Event Wiring ---------- */
+function setCalMode(mode) {
+  state.calMode = mode;
+  document.querySelectorAll("[data-calmode]").forEach((b) => b.classList.toggle("active", b.dataset.calmode === mode));
+  renderCalendar(state.calendar);
+}
+
+/** Home with 3 Days is the lightest page: no map, no 3D, no watchlist turning its page every 8 seconds. */
+function returnHome() {
+  if (state.activeTab !== "family" || state.familyView !== "home") switchTab("family");
+  if (state.calMode !== "3day") setCalMode("3day");
+}
+
 function bindEvents() {
   document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
     b.addEventListener("click", () => switchTab(b.dataset.tab));
@@ -233,7 +240,6 @@ function bindEvents() {
   $("member-tab").addEventListener("click", () => setFamilyView(isMemberOpen() ? "home" : "routines"));
 
   if ($("family-pond-glance")) $("family-pond-glance").addEventListener("click", () => { showOpsSection("pond"); switchTab("robops"); });
-  if ($("family-winix-glance")) $("family-winix-glance").addEventListener("click", () => { showOpsSection("devices"); switchTab("robops"); });
   document.querySelectorAll("[data-ops]").forEach((b) => {
     b.addEventListener("click", () => {
       showOpsSection(b.dataset.ops);
@@ -323,21 +329,11 @@ function bindEvents() {
   }
 
   if ($("rail-markets-card")) {
-    $("rail-markets-card").addEventListener("click", () => {
-      state.calMode = "today";
-      document.querySelectorAll("[data-calmode]").forEach((x) => {
-        x.classList.toggle("active", x.dataset.calmode === "today");
-      });
-      renderCalendar(state.calendar);
-    });
+    $("rail-markets-card").addEventListener("click", () => setCalMode("today"));
   }
 
   document.querySelectorAll("[data-calmode]").forEach((b) => {
-    b.addEventListener("click", () => {
-      state.calMode = b.dataset.calmode;
-      document.querySelectorAll("[data-calmode]").forEach((x) => x.classList.toggle("active", x === b));
-      renderCalendar(state.calendar);
-    });
+    b.addEventListener("click", () => setCalMode(b.dataset.calmode));
   });
 
   $("btn-cal-refresh").addEventListener("click", async () => {
@@ -442,8 +438,8 @@ setInterval(() => {
   if (isAwake()) ["todo-board", "member-tasks"].forEach((id) => applyThemes($(id)));
   // Every minute while awake, every 10 min behind the black night screen
   if (isAwake() || Date.now() - lastHealthAt >= 10 * 60 * 1000) fetchHealth();
-  // The 3D house keeps drawing the dog, so go back Home once nobody uses it (also behind the black screen, ready for the morning)
-  if (state.activeTab === "robops" && state.opsSection === "house" && Date.now() - touchedAt >= HOUSE_IDLE_MS) switchTab("family");
+  // Also behind the black screen, so the morning starts on Home
+  if (Date.now() - touchedAt >= IDLE_MS) returnHome();
 }, 60000);
 setInterval(() => {
   // Never load the map behind the black night screen; tickClock() restores it in the morning

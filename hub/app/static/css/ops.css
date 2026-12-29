@@ -283,73 +283,6 @@
 }
 
 /* Winix Filter Cards */
-.winix-mini-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.winix-mini-card {
-  background: var(--surface-2);
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 12px 13px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.winix-mini-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.winix-mini-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.winix-mini-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.aq-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-}
-
-.aq-good { background: rgba(52, 211, 153, 0.16); color: var(--ok); border: 1px solid rgba(52, 211, 153, 0.38); }
-.aq-fair { background: rgba(251, 191, 36, 0.16); color: var(--warn); border: 1px solid rgba(251, 191, 36, 0.38); }
-.aq-poor { background: rgba(251, 113, 133, 0.16); color: var(--danger); border: 1px solid rgba(251, 113, 133, 0.38); }
-.aq-unknown { background: rgba(148, 163, 184, 0.12); color: var(--text-muted); border: 1px solid var(--border); }
-
-.winix-mode-tag {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-muted);
-}
-
 .winix-visual-row {
   display: flex;
   align-items: center;
@@ -425,20 +358,6 @@
   background: rgba(139, 92, 246, 0.18);
   border-color: rgba(167, 139, 250, 0.45);
   box-shadow: 0 0 10px rgba(139, 92, 246, 0.22);
-}
-
-.winix-filter-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.winix-filter-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .winix-section {

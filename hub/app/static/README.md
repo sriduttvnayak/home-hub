@@ -10,7 +10,7 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `weather-chart.js` | SVG hourly Temp/UV/Wind chart, weather-tinted bars, living sky-phase gradient, astronomical moon phase |
 | `around.js` | Windy.com iframe lifecycle (static by default, on-demand Play, unloaded when hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
-| `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Shark vacuum card, Lennox thermostat card, Wyze plug controls, Pond state + inline SVG charts |
+| `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Lennox thermostat in the top bar, Wyze plug controls, Pond state + inline SVG charts |
 | `devices.js` | Ops-Center: the Home Devices / House / Pond Sensor switch, and the device list grouped by type |
 | `house3d.js` | The 3D house from `config/house.yaml` with the placed devices: walls, light, camera. Loaded when first opened; after a change or a drag it averages 72 pictures (about a second) for soft shadows, then stops drawing |
 | `house-shapes.js`, `house-furniture.js` | Its surfaces and rounded shapes; its furniture and device models |
@@ -42,7 +42,8 @@ Load order in `index.html`: `base.css` → `family.css` → `around.css` → `op
 ## Power & Performance Invariants
 
 - **No infinite CSS animations** (`@keyframes` intentionally omitted so iPad ProMotion drops to low idle Hz).
-- **3D house** loads when its tab opens and is removed when it closes or the screen goes black. Device updates change only its labels; the picture is drawn again only if a device is added or moved. After 5 minutes without a touch the page goes back to Home (checked once a minute).
+- **3D house** loads when its tab opens and is removed when it closes or the screen goes black. Device updates change only its labels; the picture is drawn again only if a device is added or moved.
+- **Idle return:** after 5 minutes without a touch (checked once a minute) any page goes back to Home with 3 Days, the lightest page: no map, no 3D, no turning watchlist.
 - **Windy map** never auto-plays (`&play=1` only on clicking `▶ Play`) and is reset to `about:blank` when leaving `Around` or entering Night Mode.
 - **3D pictures** request no animation frames at rest, cap at 30 fps, stop when the page is hidden, and stay still with Reduce Motion.
 - **Clock timer** aligns to the top of each minute (60s interval, not 1s).

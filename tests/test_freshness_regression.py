@@ -319,17 +319,20 @@ state.nightManual = false; tickClock();
 out.sent = sent;
 """
 
-_NODE_HOUSE_IDLE = """
+_NODE_IDLE_RETURN = """
 const { showOpsSection } = await import("./devices.js");
-const after = (minutes) => { for (let i = 0; i < minutes; i++) { clock += 60000; fire(60000); } return state.activeTab; };
+const { setFamilyView } = await import("./core.js");
+const page = () => [state.activeTab, state.familyView, state.calMode].join(" ");
+const after = (minutes) => { for (let i = 0; i < minutes; i++) { clock += 60000; fire(60000); } return page(); };
 const touch = () => onWindow.pointerdown();
 touch(); switchTab("robops"); out.fourMinutes = after(4);
 touch(); out.touchedAgain = after(4);
-out.idle = after(1);
-touch(); switchTab("robops"); out.section = state.opsSection;
-showOpsSection("devices"); out.deviceList = after(20);
-switchTab("around"); showOpsSection("house"); out.otherTab = after(20);
-touch(); switchTab("robops"); state.nightManual = true; tickClock(); out.black = after(6);
+out.house = after(1);
+for (const section of ["devices", "pond"]) { touch(); switchTab("robops"); showOpsSection(section); out[section] = after(5); }
+touch(); switchTab("around"); out.around = after(5);
+for (const view of ["tasks", "routines"]) { touch(); setFamilyView(view); out[view] = after(5); }
+touch(); state.calMode = "today"; out.today = after(5);
+touch(); switchTab("around"); state.nightManual = true; tickClock(); out.black = after(6);
 """
 
 _NODE_HOUSE_UPDATES = """
@@ -445,11 +448,12 @@ class TestBlackScreen(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
-class TestIdleHouse(unittest.TestCase):
-    def test_house_goes_back_home_after_five_minutes_without_a_touch(self) -> None:
-        self.assertEqual(_run_frontend(_NODE_HOUSE_IDLE), {
-            "fourMinutes": "robops", "touchedAgain": "robops", "idle": "family", "section": "house",
-            "deviceList": "robops", "otherTab": "around", "black": "family"})
+class TestIdleReturn(unittest.TestCase):
+    def test_every_page_goes_back_home_after_five_minutes_without_a_touch(self) -> None:
+        home, ops = "family home 3day", "robops home 3day"
+        self.assertEqual(_run_frontend(_NODE_IDLE_RETURN), {
+            "fourMinutes": ops, "touchedAgain": ops, "house": home, "devices": home, "pond": home, "around": home,
+            "tasks": home, "routines": home, "today": home, "black": home})
 
 
 class TestNightWindyMap(unittest.TestCase):

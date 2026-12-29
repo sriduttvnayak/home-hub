@@ -52,11 +52,9 @@ function renderWinix(data) {
   const dysonData = state.dyson || { configured: false, devices: [] };
 
   const summaryBadge = $("winix-summary-badge");
-  const glanceBadge = $("glance-winix-badge");
   const syncLabel = $("winix-sync-label");
   const errBanner = $("winix-error-banner");
   const grid = $("winix-grid");
-  const miniList = $("glance-winix-list");
 
   const latestSync = winixData.synced_at_utc || dysonData.synced_at_utc;
   syncLabel.textContent = latestSync ? `Synced ${fmtTimeShort(latestSync)}` : "";
@@ -73,11 +71,8 @@ function renderWinix(data) {
   if (!anyConfigured) {
     summaryBadge.textContent = "Not Configured";
     summaryBadge.className = "badge badge-muted";
-    glanceBadge.textContent = "Setup";
-    glanceBadge.className = "badge badge-muted";
     grid.innerHTML =
       '<div class="meta-dim">Add <code>WINIX_*</code> or <code>DYSON_*</code> credentials to <code>.env</code> on your Pi to pull live filter life &amp; air quality.</div>';
-    miniList.innerHTML = '<div class="meta-dim">Add purifier credentials in .env</div>';
     return;
   }
 
@@ -85,10 +80,7 @@ function renderWinix(data) {
   if (devices.length === 0) {
     summaryBadge.textContent = "No Devices";
     summaryBadge.className = "badge badge-muted";
-    glanceBadge.textContent = "0 Units";
-    glanceBadge.className = "badge badge-muted";
     grid.innerHTML = '<div class="meta-dim">No air purifiers found yet.</div>';
-    miniList.innerHTML = '<div class="meta-dim">No devices found</div>';
     return;
   }
 
@@ -100,22 +92,15 @@ function renderWinix(data) {
   if (minPct != null && minPct <= 10) {
     summaryBadge.textContent = `Replace Filter (${minPct}%)`;
     summaryBadge.className = "badge badge-danger";
-    glanceBadge.textContent = `${minPct}% Low`;
-    glanceBadge.className = "badge badge-danger";
   } else if (minPct != null && minPct <= 20) {
     summaryBadge.textContent = `Filter Low (${minPct}%)`;
     summaryBadge.className = "badge badge-warn";
-    glanceBadge.textContent = `${minPct}%`;
-    glanceBadge.className = "badge badge-warn";
   } else {
     summaryBadge.textContent = `${devices.length} Online`;
     summaryBadge.className = "badge badge-ok";
-    glanceBadge.textContent = minPct != null ? `Min ${minPct}%` : `${devices.length} OK`;
-    glanceBadge.className = "badge badge-ok";
   }
 
   grid.innerHTML = "";
-  miniList.innerHTML = "";
 
   devices.forEach((d) => {
     const pct = d.filter_life_pct;
@@ -194,71 +179,7 @@ function renderWinix(data) {
     card.querySelector(".winix-name").textContent = d.alias || d.name || "Air Purifier";
     card.querySelector(".winix-sub").textContent = d.model || d.device_id || "";
     grid.appendChild(card);
-
-    // Graphical card on main Family page right rail
-    const aqKey = (d.air_quality || "unknown").toLowerCase();
-    const aqPillCls =
-      aqKey === "good" ? "aq-good" : aqKey === "fair" ? "aq-fair" : aqKey === "poor" ? "aq-poor" : "aq-unknown";
-    const aqLabel = isDyson
-      ? d.pm25 != null
-        ? `PM2.5 ${d.pm25}`
-        : aqKey !== "unknown"
-        ? `AQ ${aqKey}`
-        : modeText
-      : aqKey !== "unknown"
-      ? `AQ ${aqKey}${d.air_qvalue ? ` · ${d.air_qvalue}` : ""}`
-      : d.air_qvalue
-      ? `AQV ${d.air_qvalue}`
-      : modeText;
-
-    const mini = document.createElement("div");
-    mini.className = "winix-mini-card";
-    mini.innerHTML = `
-      <div class="winix-mini-top">
-        <span class="winix-mini-title">
-          <span class="status-dot ${d.power === "on" ? "dot-ok" : "dot-muted"}"></span>
-          <span class="winix-mini-name"></span>
-        </span>
-        <span class="winix-mini-badges">
-          <span class="aq-pill ${aqPillCls}">${aqLabel}</span>
-        </span>
-      </div>
-      <div class="winix-visual-row">
-        ${fanHtml}
-        ${plasmaHtml}
-      </div>
-      <div class="winix-filter-row">
-        <div class="winix-filter-meta">
-          <span>Filter · ${modeText}</span>
-          <strong>${pctText}</strong>
-        </div>
-        <div class="filter-bar-track">
-          <div class="filter-bar-fill ${fillCls}" style="width:${barWidth}"></div>
-        </div>
-      </div>
-    `;
-    mini.querySelector(".winix-mini-name").textContent = d.alias || d.name || "Purifier";
-    miniList.appendChild(mini);
   });
-}
-
-/* ---------- Render Shark Robot Vacuum ---------- */
-const VACUUM_STATUS = { cleaning: "Cleaning", returning: "Returning", docked: "Docked" };
-
-function renderVacuum(data) {
-  if (!data) return;
-  const v = data.vacuum;
-  $("vacuum-card").classList.toggle("hidden", !data.configured);
-  if (!data.configured) return;
-  const offline = Boolean(data.error) || !v;
-  const pct = v ? v.battery_pct : null;
-  $("vacuum-name").textContent = v ? v.name : "Vacuum";
-  $("vacuum-dot").className = `status-dot ${offline ? "dot-muted" : "dot-ok"}`;
-  $("vacuum-status").textContent = offline ? (data.error ? "Offline" : "--") : v.charging ? "Charging" : VACUUM_STATUS[v.status] || "Online";
-  $("vacuum-status").className = `aq-pill ${offline ? "aq-unknown" : "aq-good"}`;
-  $("vacuum-battery").textContent = pct != null ? `${pct}%` : "--";
-  $("vacuum-bar").style.width = `${pct || 0}%`;
-  $("vacuum-bar").className = `filter-bar-fill ${pct != null && pct <= 10 ? "fill-danger" : pct != null && pct <= 20 ? "fill-warn" : "fill-ok"}`;
 }
 
 /* ---------- Render Lennox Thermostat ---------- */
@@ -269,14 +190,12 @@ function renderThermostat(data) {
   $("thermostat-card").classList.toggle("hidden", !data.configured);
   if (!data.configured) return;
   const t = data.thermostat, offline = Boolean(data.error) || !t;
-  $("thermostat-name").textContent = t ? t.name : "Thermostat";
+  $("thermostat-card").title = t ? t.name : "Thermostat";
   $("thermostat-dot").className = `status-dot ${offline ? "dot-muted" : "dot-ok"}`;
-  $("thermostat-status").textContent = data.login_rejected ? "Sign in again" : offline ? (data.error ? "Offline" : "--") : THERMOSTAT_STATUS[t.operation] || "Online";
-  $("thermostat-status").className = `aq-pill ${offline ? "aq-unknown" : "aq-good"}`;
-  if (!t) return;
-  const targets = [t.heat_to_f != null && `Heat to ${t.heat_to_f}°`, t.cool_to_f != null && `Cool to ${t.cool_to_f}°`].filter(Boolean);
-  $("thermostat-target").textContent = targets.join(" · ") || (t.mode === "off" ? "System off" : "");
-  $("thermostat-reading").textContent = [`${t.temp_f}°F`, t.humidity_pct != null && `${t.humidity_pct}%`].filter(Boolean).join(" · ");
+  const status = data.login_rejected ? "Sign in again" : offline ? (data.error ? "Offline" : "--") : THERMOSTAT_STATUS[t.operation] || "Online";
+  const target = offline ? "" : [t.heat_to_f, t.cool_to_f].filter((f) => f != null).join("–"); // short, to fit beside the Pi's health
+  $("thermostat-status").textContent = [status, target ? `${target}°` : !offline && t.mode === "off" && "System off"].filter(Boolean).join(" · ");
+  $("thermostat-reading").textContent = t ? [`${t.temp_f}°F`, t.humidity_pct != null && `${t.humidity_pct}%`].filter(Boolean).join(" · ") : "--";
 }
 
 /* ---------- Render Wyze Smart Plug (iPad 40–70% Cycle) ---------- */
@@ -493,6 +412,6 @@ function renderAllCharts(points) {
 }
 
 export {
-  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix, renderVacuum, renderThermostat,
+  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix, renderThermostat,
   renderPlug, renderPondState, renderSvgChart, renderAllCharts,
 };

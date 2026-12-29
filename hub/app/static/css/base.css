@@ -308,6 +308,29 @@ html, body {
   color: var(--text-dim);
 }
 
+/* Keep the top bar on one line on an iPad: 1366 px wide (12.9 inch) and 1194 px (11 inch) */
+.clock-time,
+.clock-date,
+.topbar .tab-btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 1400px) {
+  .topbar .tab-btn { padding: 0 14px; }
+}
+
+@media (max-width: 1250px) {
+  .topbar .tab-btn { padding: 0 10px; }
+  .topbar-left { gap: 12px; }
+  .topbar-right { gap: 6px; }
+  .clock-time { font-size: 24px; }
+  .weather-pill { padding: 6px 8px; }
+  .hub-health-card { gap: 6px; padding: 6px 8px; }
+  .hub-health-metrics { gap: 3px; }
+  .hourly-slot:nth-child(1),
+  .hourly-slot:nth-child(4) { display: none; } /* +1h and +8h */
+}
+
 .meta-pill {
   display: inline-flex;
   align-items: center;

@@ -60,6 +60,16 @@
       </nav>
 
       <div class="topbar-right">
+        <!-- Thermostat: hidden until the hub is signed in to Lennox -->
+        <div id="thermostat-card" class="hub-health-card hidden">
+          <div class="hub-health-rows">
+            <div class="hub-health-metrics">
+              <span id="thermostat-dot" class="status-dot dot-muted"></span>
+              <span id="thermostat-reading">--</span>
+            </div>
+            <div id="thermostat-status" class="hub-health-metrics hub-health-row2">--</div>
+          </div>
+        </div>
         <div id="hub-status-pill" class="hub-health-card" title="Raspberry Pi 5 Health">
           <div class="hub-chip-wrap">
             <svg class="hub-chip-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -181,50 +191,7 @@
             <div id="stocks-watchlist-grid" class="stocks-grid stocks-grid-3"></div>
           </div>
 
-          <div class="card rail-card clickable" id="family-winix-glance" role="button" tabindex="0">
-            <div class="card-header">
-              <span class="card-title">Air Purifiers</span>
-              <span id="glance-winix-badge" class="badge badge-muted">Setup</span>
-            </div>
-            <div id="glance-winix-list" class="winix-mini-list">
-              <div class="meta-dim">Add Winix credentials in .env</div>
-            </div>
-          </div>
-
-          <!-- Thermostat: hidden until the hub is signed in to Lennox -->
-          <div id="thermostat-card" class="card rail-card hidden">
-            <div class="winix-mini-top">
-              <span class="winix-mini-title">
-                <span id="thermostat-dot" class="status-dot dot-muted"></span>
-                <span id="thermostat-name">Thermostat</span>
-              </span>
-              <span id="thermostat-status" class="aq-pill aq-unknown">--</span>
-            </div>
-            <div class="winix-filter-meta">
-              <span id="thermostat-target"></span>
-              <strong id="thermostat-reading">--</strong>
-            </div>
-          </div>
-
-          <!-- Robot vacuum: hidden until SHARK_HOST is set -->
-          <div id="vacuum-card" class="card rail-card hidden">
-            <div class="winix-mini-top">
-              <span class="winix-mini-title">
-                <span id="vacuum-dot" class="status-dot dot-muted"></span>
-                <span id="vacuum-name">Vacuum</span>
-              </span>
-              <span id="vacuum-status" class="aq-pill aq-unknown">--</span>
-            </div>
-            <div class="winix-filter-row">
-              <div class="winix-filter-meta">
-                <span>Battery</span>
-                <strong id="vacuum-battery">--</strong>
-              </div>
-              <div class="filter-bar-track"><div id="vacuum-bar" class="filter-bar-fill fill-ok"></div></div>
-            </div>
-          </div>
-
-          <!-- Compact Markets Card (shown under Winix in 5-Day view) -->
+          <!-- Compact Markets Card (5 Days and 3 Days) -->
           <div id="rail-markets-card" class="card rail-card clickable" role="button" tabindex="0" title="Tap for full Today Markets view">
             <div class="card-header">
               <span class="card-title">Markets</span>
