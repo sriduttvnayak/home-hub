@@ -320,13 +320,16 @@ out.sent = sent;
 """
 
 _NODE_THERMOSTAT = """
-const { thermostatText, buildDialSvg } = await import("./ops.js");
+const { thermostatText, buildTempBar, buildHumidityDrop } = await import("./ops.js");
 const t = { temp_f: 69, operation: "off", mode: "heat", heat_to_f: 68, cool_to_f: null };
 const text = (over, data) => thermostatText({ thermostat: { ...t, ...over }, error: null, ...data });
 out.text = [text(), text({ operation: "heating" }), text({ operation: "cooling", cool_to_f: 76 }), text({ cool_to_f: 76 }), text({ mode: "off" }),
   text({}, { error: "x" }), text({}, { error: "x", login_rejected: true }), thermostatText({ thermostat: null })];
-const count = (svg) => ["dial-level", "dial-mark", "dial-icon", "NaN"].map((c) => svg.split(c).length - 1);
-out.dials = [buildDialSvg(t, false), buildDialSvg({ ...t, operation: "heating", cool_to_f: 76 }, false), buildDialSvg({ ...t, temp_f: 120 }, true), buildDialSvg(null, true)].map(count);
+const count = (svg) => ["bar-mark", "bar-icon", "NaN", "undefined"].map((c) => svg.split(c).length - 1);
+const bars = [buildTempBar(t, false), buildTempBar({ ...t, operation: "heating", cool_to_f: 76 }, false), buildTempBar({ ...t, temp_f: 120 }, true), buildTempBar(null, true)];
+out.bars = bars.map(count);
+out.levels = bars.map((b) => b.match(/bar-level" style="width:(\\d+)%/)[1]);
+out.drops = [0, 59, 100].map((pct) => Number(buildHumidityDrop(pct).match(/M0 ([\\d.]+)q/)[1]));
 """
 
 _NODE_IDLE_RETURN = """
@@ -466,12 +469,13 @@ class TestIdleReturn(unittest.TestCase):
             "tasks": home, "routines": home, "today": home, "black": home})
 
 
-class TestThermostatDial(unittest.TestCase):
+class TestThermostatPicture(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_text_and_dial_for_each_state(self) -> None:
+    def test_text_bar_and_drop_for_each_state(self) -> None:
         self.assertEqual(_run_frontend(_NODE_THERMOSTAT), {
             "text": ["Set to 68°", "Heating to 68°", "Cooling to 76°", "Set to 68–76°", "Turned off", "Offline", "Sign in again", "--"],
-            "dials": [[1, 1, 0, 0], [1, 2, 1, 0], [1, 0, 0, 0], [0, 0, 0, 0]]})  # level, marks, flame or snowflake, bad numbers
+            "bars": [[1, 0, 0, 0], [2, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],  # marks, flame or snowflake, bad values
+            "levels": ["48", "48", "100", "0"], "drops": [39, 16.6, 1]})
 
 
 class TestNightWindyMap(unittest.TestCase):

@@ -183,30 +183,30 @@ function renderWinix(data) {
 }
 
 /* ---------- Render Lennox Thermostat ---------- */
-const DIAL = { low: 50, high: 90, start: -135, sweep: 270, r: 17 }; // °F at the ends of the arc; degrees from the top
+const BAR = { low: 50, high: 90 }; // °F at the ends of the bar
+const barShare = (tempF) => Math.round(Math.min(1, Math.max(0, (tempF - BAR.low) / (BAR.high - BAR.low))) * 100);
+const FLAME = '<svg viewBox="0 0 10 12" aria-hidden="true"><path fill="currentColor" d="M5.6 0C8.4 2.8 9.8 5 9.8 7.3a4.8 4.7 0 0 1-9.6 0C.2 5.6 1.1 4.3 2.3 3.2c.4 1.1 1 1.6 1.7 1.6C4.9 3.4 5.4 1.8 5.6 0z"/></svg>';
+const SNOWFLAKE = '<svg viewBox="0 0 10 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M5 1v10M.8 3.5l8.4 5M9.2 3.5l-8.4 5"/></svg>';
 
-function dialPoint(tempF, r = DIAL.r) {
-  const share = Math.min(1, Math.max(0, (tempF - DIAL.low) / (DIAL.high - DIAL.low)));
-  const a = ((DIAL.start + share * DIAL.sweep) * Math.PI) / 180;
-  return { share, at: `${(20 + r * Math.sin(a)).toFixed(1)} ${(20 - r * Math.cos(a)).toFixed(1)}` };
-}
-
-function dialArc(tempF) {
-  const to = dialPoint(tempF);
-  return `M${dialPoint(DIAL.low).at}A${DIAL.r} ${DIAL.r} 0 ${to.share * DIAL.sweep > 180 ? 1 : 0} 1 ${to.at}`;
-}
-
-/** The room's temperature as an arc with a mark at each set temperature; a flame or snowflake shows while the system runs. */
-function buildDialSvg(t, offline) {
-  const temp = t ? t.temp_f : null, running = !offline && t && t.operation;
+/** The room's temperature and a bar filled up to it, with a mark at each set temperature; a flame or snowflake shows while the system runs. */
+function buildTempBar(t, offline) {
+  const temp = t ? t.temp_f : null, running = offline || !t ? "" : t.operation;
   const marks = offline ? [] : [t.heat_to_f, t.cool_to_f].filter((f) => f != null);
-  const icon = running === "heating" ? '<path class="dial-icon" d="M20 29.5c2.6 2.4 3.6 3.8 3.6 5.4a3.6 3.6 0 0 1-7.2 0c0-1.3.7-2.2 1.6-3 .3.8.8 1.1 1.2 1.1.5-1 .7-2 .8-3.5z"/>'
-    : running === "cooling" ? '<path class="dial-icon is-line" d="M20 30v8M16.5 32l7 4M23.5 32l-7 4"/>' : "";
-  return `<svg viewBox="0 0 40 40" class="${offline ? "is-offline" : running === "heating" ? "is-heating" : running === "cooling" ? "is-cooling" : ""}" aria-hidden="true">
-    <path class="dial-track" d="${dialArc(DIAL.high)}"/>
-    ${temp != null ? `<path class="dial-level" d="${dialArc(temp)}"/>` : ""}
-    ${marks.map((f) => `<path class="dial-mark" d="M${dialPoint(f, 13.5).at}L${dialPoint(f, 19.5).at}"/>`).join("")}
-    <text x="21" y="24.5">${temp != null ? `${Math.round(temp)}°` : "--"}</text>${icon}
+  return `<strong>${temp != null ? `${Math.round(temp)}°` : "--"}</strong>
+    <span class="bar-track ${offline ? "is-offline" : running === "heating" ? "is-heating" : running === "cooling" ? "is-cooling" : ""}">
+      <span class="bar-level" style="width:${temp != null ? barShare(temp) : 0}%"></span>
+      ${marks.map((f) => `<span class="bar-mark" style="left:${barShare(f)}%"></span>`).join("")}
+    </span>${running === "heating" ? `<span class="bar-icon is-heating">${FLAME}</span>` : running === "cooling" ? `<span class="bar-icon is-cooling">${SNOWFLAKE}</span>` : ""}`;
+}
+
+/** A water drop filled up to the humidity, with the number inside. */
+function buildHumidityDrop(pct) {
+  const drop = "M16 1C19 1 29.5 16.5 29.5 25.5A13.5 13.5 0 0 1 2.5 25.5C2.5 16.5 13 1 16 1z";
+  const y = (39 - (Math.min(100, Math.max(0, pct)) / 100) * 38).toFixed(1);
+  return `<svg viewBox="0 0 32 40" role="img" aria-label="Humidity ${pct}%">
+    <clipPath id="humidity-level"><path d="M0 ${y}q8 2.5 16 0t16 0V40H0z"/></clipPath>
+    <path class="drop-empty" d="${drop}"/><path class="drop-water" d="${drop}" clip-path="url(#humidity-level)"/>
+    <text x="16" y="29"${pct >= 100 ? ' class="is-full"' : ""}>${pct}<tspan>%</tspan></text>
   </svg>`;
 }
 
@@ -228,9 +228,9 @@ function renderThermostat(data) {
   if (!data.configured) return;
   const t = data.thermostat, offline = Boolean(data.error || data.login_rejected) || !t, text = thermostatText(data);
   $("thermostat-card").title = `${t ? t.name : "Thermostat"}${t && t.temp_f != null ? ` · ${t.temp_f}°F inside` : ""} · ${text}`;
-  $("thermostat-dial").innerHTML = buildDialSvg(t, offline);
+  $("thermostat-bar").innerHTML = buildTempBar(t, offline);
   $("thermostat-status").textContent = text;
-  $("thermostat-humidity").textContent = !offline && t.humidity_pct != null ? `${t.humidity_pct}% humidity` : "";
+  $("thermostat-humidity").innerHTML = !offline && t.humidity_pct != null ? buildHumidityDrop(t.humidity_pct) : "";
 }
 
 /* ---------- Render Wyze Smart Plug (iPad 40–70% Cycle) ---------- */
@@ -447,6 +447,6 @@ function renderAllCharts(points) {
 }
 
 export {
-  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix, thermostatText, buildDialSvg, renderThermostat,
+  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix, thermostatText, buildTempBar, buildHumidityDrop, renderThermostat,
   renderPlug, renderPondState, renderSvgChart, renderAllCharts,
 };
