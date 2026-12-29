@@ -1,5 +1,5 @@
 import { ensureWindyMap, unloadWindyMap, maybeRefreshCommuteOnTab, renderAroundWeather, renderCommute } from "./around.js";
-import { fetchHistory } from "./app.js";
+import { fetchHistory, reportScreen } from "./app.js";
 import { syncHouse } from "./devices.js";
 
 const state = {
@@ -141,7 +141,12 @@ function tickClock() {
   // Pure-black night overlay between 10 PM and 6 AM (unless tapped to peek for 15s)
   const inNightWindow = startH > endH ? (hour >= startH || hour < endH) : (hour >= startH && hour < endH);
   const shouldShowNight = (inNightWindow || state.nightManual) && Date.now() > state.nightPeekUntil;
+  const wasNight = !$("night-overlay").classList.contains("hidden");
   $("night-overlay").classList.toggle("hidden", !shouldShowNight);
+  if (wasNight !== shouldShowNight) {
+    syncHouse();
+    reportScreen();
+  }
   if (shouldShowNight && state.windyLoaded) unloadWindyMap();
   // Bring the map back once the screen is really awake (not for a 15s peek during the night window)
   if (!shouldShowNight && !inNightWindow && state.activeTab === "around" && !state.windyLoaded) ensureWindyMap();

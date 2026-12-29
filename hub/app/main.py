@@ -43,6 +43,8 @@ logging.basicConfig(
 # Silence per-request URL logs so private .ics URLs & device IDs never leak into Docker logs
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
+# Its warnings print whole device records, with their encryption keys. Only this part: deploy-and-check.sh counts the logins the SDK logs
+logging.getLogger("wyze_sdk.models.devices").setLevel(logging.ERROR)
 logger = logging.getLogger("hub.main")
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -53,6 +55,7 @@ BOOT_ID = uuid.uuid4().hex[:10]
 class ConnectionManager:
     def __init__(self) -> None:
         self._connections: Set[WebSocket] = set()
+        self._dark: Set[WebSocket] = set()  # dashboards showing the black night screen
 
     async def connect(self, ws: WebSocket) -> None:
         await ws.accept()
@@ -60,9 +63,14 @@ class ConnectionManager:
 
     def disconnect(self, ws: WebSocket) -> None:
         self._connections.discard(ws)
+        self._dark.discard(ws)
+
+    def set_dark(self, ws: WebSocket, dark: bool) -> None:
+        (self._dark.add if dark else self._dark.discard)(ws)
 
     def has_clients(self) -> bool:
-        return bool(self._connections)
+        """True while someone can see a dashboard: one behind the black screen does not count."""
+        return bool(self._connections - self._dark)
 
     async def broadcast(self, message: Dict[str, Any]) -> None:
         dead: List[WebSocket] = []
@@ -72,7 +80,7 @@ class ConnectionManager:
             except Exception:
                 dead.append(ws)
         for ws in dead:
-            self._connections.discard(ws)
+            self.disconnect(ws)
 
 
 ws_manager = ConnectionManager()
@@ -91,8 +99,10 @@ wyze_service = WyzePlugService(settings)
 def _own_devices() -> Dict[str, Dict[str, Any]]:
     """MAC -> name and status of the devices the hub already reads."""
     out: Dict[str, Dict[str, Any]] = {}
-    for d in winix_service.get_cached().get("devices") or []:
-        out[d.get("mac") or ""] = {"name": d.get("alias"), "group": "air", "kind": "purifier", "is_on": {"on": True, "off": False}.get(d.get("power"))}
+    winix = winix_service.get_cached()
+    for d in winix.get("devices") or []:
+        is_on = None if winix.get("stale") else {"on": True, "off": False}.get(d.get("power"))
+        out[d.get("mac") or ""] = {"name": d.get("alias"), "group": "air", "kind": "purifier", "is_on": is_on}
     dyson = dyson_service.get_cached()
     for d in dyson.get("devices") or []:
         temp = f"{d['temp_f']}°F" if d.get("temp_f") is not None and not dyson.get("error") else ""
@@ -124,7 +134,7 @@ def _is_night_quiet_hours(now_local: Optional[datetime] = None) -> bool:
 
 
 def _should_poll_cloud(has_cached_data: bool) -> bool:
-    """Skip background cloud API calls during Night Mode or when no dashboard client is connected."""
+    """Skip background refreshes during Night Mode or when nobody can see a dashboard."""
     if not has_cached_data:
         return True
     if _is_night_quiet_hours():
@@ -171,13 +181,18 @@ async def _weather_loop() -> None:
         await asyncio.sleep(_poll_delay(polled, settings.weather_refresh_seconds))
 
 
+# The device loops below read once after a start, so there is something to show, and from then on only for a lit
+# dashboard: a device that never answered must not be asked all night.
+
 async def _winix_loop() -> None:
+    tried = False
     while True:
         polled = True
         try:
             has_cache = bool((winix_service.get_cached() or {}).get("synced_at_utc"))
-            polled = _should_poll_cloud(has_cache)
+            polled = _should_poll_cloud(tried or has_cache)
             if polled:
+                tried = True
                 data = await winix_service.refresh()
                 await ws_manager.broadcast({"type": "winix_update", "data": data})
         except Exception as exc:
@@ -186,32 +201,41 @@ async def _winix_loop() -> None:
 
 
 async def _dyson_loop() -> None:
+    tried = False
     while True:
+        polled = _should_poll_cloud(tried)
         try:
-            data = await dyson_service.refresh()
-            await ws_manager.broadcast({"type": "dyson_update", "data": data})
+            if polled:
+                tried = True
+                data = await dyson_service.refresh()
+                await ws_manager.broadcast({"type": "dyson_update", "data": data})
         except Exception as exc:
             logger.warning("Dyson loop error: %s", exc)
-        await asyncio.sleep(settings.dyson_refresh_seconds)
+        await asyncio.sleep(_poll_delay(polled, settings.dyson_refresh_seconds))
 
 
 async def _shark_loop() -> None:
+    tried = False
     while shark_service.is_configured():
+        polled = _should_poll_cloud(tried)
         try:
-            data = await shark_service.refresh()
-            await ws_manager.broadcast({"type": "shark_update", "data": data})
+            if polled:
+                tried = True
+                data = await shark_service.refresh()
+                await ws_manager.broadcast({"type": "shark_update", "data": data})
         except Exception as exc:
             logger.warning("Shark loop error: %s", exc)
-        await asyncio.sleep(settings.shark_refresh_seconds)
+        await asyncio.sleep(_poll_delay(polled, settings.shark_refresh_seconds))
 
 
 async def _lennox_loop() -> None:
+    tried = False
     while True:
         polled = False
         try:
             data = lennox_service.get_cached()
-            if data["configured"] and _should_poll_cloud(bool(data["synced_at_utc"])):
-                polled = True
+            if data["configured"] and _should_poll_cloud(tried):
+                polled = tried = True
                 known = bool(lennox_service.mac)
                 await ws_manager.broadcast({"type": "lennox_update", "data": await lennox_service.refresh()})
                 if lennox_service.mac and not known and devices_service.is_configured():
@@ -223,11 +247,13 @@ async def _lennox_loop() -> None:
 
 
 async def _devices_loop() -> None:
+    tried = False
     while devices_service.is_configured():
         polled = True
         try:
-            polled = _should_poll_cloud(bool(devices_service.get_cached()["synced_at_utc"]))
+            polled = _should_poll_cloud(tried)
             if polled:
+                tried = True
                 data = await devices_service.refresh()
                 await ws_manager.broadcast({"type": "devices_update", "data": data})
         except Exception as exc:
@@ -237,14 +263,16 @@ async def _devices_loop() -> None:
 
 async def _plug_loop() -> None:
     """Recheck the plug's real state, since it can also be switched outside the hub (app, button, schedule)."""
+    tried = False
     while True:
         polled = True
         try:
             plug = wyze_service.get_cached()
             # Skip after an auth failure: repeating rejected logins could lock the Wyze account
             if plug["configured"] and not plug["auth_expired"]:
-                polled = _should_poll_cloud(plug["is_on"] is not None)
+                polled = _should_poll_cloud(tried or plug["is_on"] is not None)
             if polled and plug["configured"] and not plug["auth_expired"]:
+                tried = True
                 data = await wyze_service.refresh()
                 await ws_manager.broadcast({"type": "plug_update", "data": data})
         except Exception as exc:
@@ -700,6 +728,8 @@ async def websocket_endpoint(ws: WebSocket) -> None:
             text = await ws.receive_text()
             if text == "ping":
                 await ws.send_text("pong")
+            elif text in ("screen:off", "screen:on"):
+                ws_manager.set_dark(ws, text == "screen:off")
     except WebSocketDisconnect:
         ws_manager.disconnect(ws)
     except Exception:

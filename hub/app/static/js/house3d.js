@@ -167,6 +167,15 @@ function darkroom(renderer) {
   };
 }
 
+/** What the picture is drawn from. Status is left out: a device update only changes the labels, and the picture follows when the tab is next opened. */
+const layoutKey = (house, devices) => JSON.stringify([house, devices.filter((d) => house.rooms.some((r) => r.id === d.room)).map((d) => [d.mac, d.room, d.at, d.turn])
+  .sort((a, b) => (a[0] < b[0] ? -1 : 1))]);
+
+function labelOf(v) {
+  const extra = !v.online ? "Offline" : v.is_on != null ? (v.is_on ? "On" : "Off") : v.group === "air" ? v.detail : "";
+  return { text: extra ? `${v.name} · ${extra}` : v.name, className: `house-device${v.online ? "" : " is-off"}${v.is_on ? " is-on" : ""}` };
+}
+
 /** `host` is the element to fill; `onPick(device)` runs when a device's label is tapped. Throws where WebGL is missing. */
 function createHouse(host, onPick) {
   const renderer = new THREE.WebGLRenderer({ alpha: true });
@@ -227,13 +236,17 @@ function createHouse(host, onPick) {
     part.traverse((o) => o.geometry?.dispose());
   }
 
-  function tag(className, text, x, y, z, device) {
-    const el = document.createElement("button");
+  function tag(x, y, z, device) {
+    const one = { el: document.createElement("button"), at: new THREE.Vector3(x, y, z), device };
+    write(one);
+    one.el.addEventListener("click", () => onPick(one.device));
+    labels.append(one.el);
+    tags.push(one);
+  }
+  function write({ el, device }) {
+    const { text, className } = labelOf(device);
     el.className = className;
     el.textContent = text; // device names come from the devices themselves, so never as HTML
-    el.addEventListener("click", () => onPick(device));
-    labels.append(el);
-    tags.push({ el, at: new THREE.Vector3(x, y, z) });
   }
 
   /** Points a light at the house from a direction given by its height (0 to 1) and its angle around the house. */
@@ -506,8 +519,11 @@ function createHouse(host, onPick) {
 
   let middle = [0, 0], moved = false;
   function show(house, devices) {
-    const plan = JSON.stringify(house), who = JSON.stringify(devices.map((d) => [d.mac, d.name, d.room, d.at, d.turn, d.online, d.is_on, d.detail, d.group]));
-    if (plan === shape && who === shown) return;
+    const plan = JSON.stringify(house), who = layoutKey(house, devices);
+    if (who === shown) {
+      for (const one of tags) write(Object.assign(one, { device: devices.find((d) => d.mac === one.device.mac) || one.device }));
+      return;
+    }
     if (plan !== shape) middle = build(house);
     shape = plan;
     shown = who;
@@ -521,8 +537,7 @@ function createHouse(host, onPick) {
         spotsTaken.push([px, py]);
         const v = here[i], at = [px - middle[0], 0, py - middle[1]];
         parts.push(placed(deviceModel(v), at[0], at[2], v.turn));
-        const extra = !v.online ? "Offline" : v.is_on != null ? (v.is_on ? "On" : "Off") : v.group === "air" ? v.detail : "";
-        tag(`house-device${v.online ? "" : " is-off"}${v.is_on ? " is-on" : ""}`, extra ? `${v.name} · ${extra}` : v.name, at[0], LABEL[v.kind || v.group] || 4.6, at[2], v);
+        tag(at[0], LABEL[v.kind || v.group] || 4.6, at[2], v);
       });
     }
     people = parts.length ? join(group(parts)) : null;
@@ -588,4 +603,4 @@ function createHouse(host, onPick) {
   };
 }
 
-export { createHouse, wallPieces, spots };
+export { createHouse, layoutKey, labelOf, wallPieces, spots };

@@ -18,6 +18,7 @@ from app.commute_service import CommuteService
 from app.config import Settings
 from app.devices_service import DevicesService, is_private_mac, load_house, norm_mac
 from app.dyson_service import DysonService
+from app.lan_device import LanDevice
 from app.weather_service import WeatherService
 from app.winix_service import WinixService
 
@@ -85,6 +86,26 @@ class TestReliabilityAndFailover(unittest.TestCase):
             listening.add(new)
             self.assertIsNone(asyncio.run(svc.refresh())["error"])
 
+    def test_new_address_is_kept_when_its_first_read_fails(self) -> None:
+        mac, old, new = "44:6f:f8:00:00:01", "192.168.1.57", "192.168.1.80"
+        arp, listening = {old: mac}, {old}
+        with tempfile.TemporaryDirectory() as td, \
+                patch("app.lan_device._read_arp", lambda: dict(arp)), \
+                patch("app.lan_device._port_open", lambda h, timeout_s=2.0: h in listening):
+            lan = LanDevice("Dyson", Path(td) / "loc.json", old)
+            lan.poll(lambda host: {})
+            arp.clear()
+            arp[new] = mac
+            listening.clear()
+            listening.add(new)
+
+            def slow(host: str) -> dict:
+                raise TimeoutError(host)
+
+            with self.assertRaises(TimeoutError):
+                lan.poll(slow)
+            self.assertEqual(lan.poll(lambda host: {"host": host}), {"host": new}, "no 15 minute wait")
+
     def test_winix_names_from_env_replace_the_app_names(self) -> None:
         found = [{"device_id": "1", "alias": "Bed Room"}, {"device_id": "2", "alias": "Dining Room"}]
         with tempfile.TemporaryDirectory() as td, \
@@ -92,6 +113,36 @@ class TestReliabilityAndFailover(unittest.TestCase):
             svc = WinixService(Settings(cache_dir=td, winix_names="bed room = Guest b/r; junk; Hall="))
             stubs = asyncio.run(svc._get_device_stubs(False))
         self.assertEqual([s["alias"] for s in stubs], ["Guest b/r", "Dining Room"])
+
+    def test_old_winix_power_is_not_shown_as_current(self) -> None:
+        from app import main
+
+        with tempfile.TemporaryDirectory() as td:
+            svc = WinixService(Settings(_env_file=None, cache_dir=td, winix_username="a", winix_password="b"))
+            svc._latest = {"configured": True, "synced_at_utc": "2026-07-01T00:00:00Z", "error": None,
+                           "devices": [{"mac": "847207000001", "alias": "Hall", "power": "on"}]}
+            with patch.object(main, "winix_service", svc):
+                self.assertIs(main._own_devices()["847207000001"]["is_on"], True)
+                with patch("app.winix_service._discover_winix_devices_sync", side_effect=RuntimeError("refused")):
+                    asyncio.run(svc.refresh())
+                shown = main._own_devices()["847207000001"]
+        self.assertEqual((shown["name"], shown["is_on"]), ("Hall", None))
+
+    def test_mistyped_house_entries_are_skipped_and_logged_once(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            house = Path(td) / "house.yaml"
+            house.write_text("rooms:\n  - {id: hall, rect: [0, 0, 5, 9], furniture: [stool, {item: desk, at: [1, 1]}]}\n  - attic\n"
+                             "  - {id: den, rect: [5, 0, 5, 9], furniture: bench}\n"
+                             "devices:\n  - oops\n  - {mac: '84:e3:42:00:00:01', name: Heater, room: hall}\n"
+                             "  - {mac: '84:e3:42:00:00:02', name: Fan, room: [hall]}\n", encoding="utf-8")
+            with self.assertLogs("hub.devices", "WARNING") as logs:
+                found = load_house(str(house))
+            with self.assertNoLogs("hub.devices", "WARNING"):
+                load_house(str(house))
+        self.assertEqual([(r["id"], [f["item"] for f in r["furniture"]]) for r in found["rooms"]], [("hall", ["desk"]), ("den", [])])
+        self.assertEqual([(d["name"], d["room"]) for d in found["devices"].values()], [("Heater", "hall"), ("Fan", None)])
+        self.assertEqual(len(logs.output), 4)
+        self.assertIn("'stool' in furniture of room hall", "".join(logs.output))
 
     def test_device_list_names_groups_and_offline(self) -> None:
         plug, phone, tuya, lamp = "2c:aa:8e:00:00:01", "f6:98:2f:00:00:01", "84:e3:42:00:00:01", "2c:aa:8e:00:00:02"

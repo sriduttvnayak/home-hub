@@ -32,7 +32,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 
 ## Gotchas
 
-- **Night Mode / Idle gating (`main.py`):** `_should_poll_cloud()` skips Calendar, Weather, Winix, and Stocks polling during 10 PM–6 AM local time or when `ws_manager.has_clients()` is `False` (once cached data exists; demo events don't count). A skipped poll is rechecked every 30s, so data refreshes soon after a dashboard connects or Night Mode ends.
+- **Night Mode / Idle gating (`main.py`):** `_should_poll_cloud()` skips Calendar, Weather, Stocks and every device refresh (Winix, Dyson, Shark, Lennox, Wyze, the device list) during 10 PM–6 AM local time or when `ws_manager.has_clients()` is `False`: no dashboard is open, or each one shows the black screen (the page sends `screen:off` / `screen:on`). Devices are read once after a start; the rest until cached data exists (demo events don't count). A skipped poll is rechecked every 30s, so data refreshes soon after a dashboard connects or Night Mode ends.
 - **Stocks (`needs_refresh`):** fetched every 5 min from 9:30 AM to 4:20 PM ET on trading days, then left alone until the next session. The label also covers Pre-Market, After Hours and Overnight (9 PM–4 AM ET), but Yahoo's feed has no overnight prices. Incomplete syncs retry every 30 min; editing `stocks.yaml` triggers a refetch.
 - **Winix:** the device list (a six-call sign-in) is kept in memory for 24h; polls only read each purifier's status. A silent purifier shortens that to 1h, and `POST /api/winix/refresh` re-lists immediately.
 - **Refresh intervals:** `*_REFRESH_SECONDS` in the Pi's `.env` override the defaults in `config.py`, and deploys never change `.env`.

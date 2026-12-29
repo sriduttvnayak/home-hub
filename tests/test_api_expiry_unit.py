@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sys
 import tempfile
 import unittest
@@ -107,6 +108,42 @@ class TestWyzeKeyExpiryUnit(unittest.TestCase):
             res = asyncio.run(svc.refresh())
         self.assertTrue(res["auth_expired"])
         self.assertIsNotNone(res["error"])
+
+    def test_unreadable_wyze_device_is_skipped_and_records_stay_out_of_the_log(self) -> None:
+        from app import main  # noqa: F401  (sets the log levels)
+        from wyze_sdk.models.devices import DeviceParser
+
+        records = [{"mac": "AABBCC000001"}, {"mac": "AABBCC000002", "nickname": "New thing", "product_type": "Common", "product_model": "NEW", "enr": "made-up"}]
+
+        class FakeClient:
+            def devices_list(self):
+                return [DeviceParser.parse(r) for r in records]
+
+        with tempfile.TemporaryDirectory() as td:
+            svc = WyzePlugService(Settings(_env_file=None, cache_dir=td))
+            svc._client = FakeClient()
+            with self.assertNoLogs():
+                found = asyncio.run(svc.list_devices())
+        self.assertEqual([d["name"] for d in found], ["New thing"])
+
+    def test_login_lines_stay_in_the_log(self) -> None:
+        """deploy-and-check.sh counts them."""
+        from app import main  # noqa: F401  (sets the log levels)
+
+        self.assertTrue(logging.getLogger("wyze_sdk.service.base").isEnabledFor(logging.INFO))
+        self.assertFalse(logging.getLogger("wyze_sdk.models.devices.plugs").isEnabledFor(logging.WARNING))
+
+    def test_old_on_off_state_is_not_shown_as_current(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            svc = WyzePlugService(Settings(_env_file=None, cache_dir=td))
+            lamp = {"mac": "AABBCC000001", "name": "Lamp", "group": "plugs", "is_on": True}
+            svc._client = object()
+            with patch.object(svc, "_list_devices_sync", return_value=[lamp]):
+                self.assertEqual(asyncio.run(svc.list_devices()), [lamp])
+            with patch.object(svc, "_list_devices_sync", side_effect=RuntimeError("away")):
+                self.assertEqual(asyncio.run(svc.list_devices()), [{**lamp, "is_on": None}])
+            svc._client = None  # the session was dropped
+            self.assertEqual(asyncio.run(svc.list_devices()), [{**lamp, "is_on": None}])
 
     def test_transient_access_token_error_retries_once_and_recovers(self) -> None:
         cfg = Settings(

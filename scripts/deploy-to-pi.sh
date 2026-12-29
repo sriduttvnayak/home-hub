@@ -16,11 +16,10 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 echo "Syncing $REPO_ROOT -> $PI_TARGET:$REMOTE_DIR ..."
 ssh -4 "$PI_TARGET" "mkdir -p $REMOTE_DIR/config/logos $REMOTE_DIR/data/hub $REMOTE_DIR/data/mosquitto $REMOTE_DIR/data/mosquitto-log"
 
-# A checkout without the private keys must not delete the ones on the Pi.
-KEEP_KEYS=(--exclude '.githooks/')
-[ -d "$REPO_ROOT/hub/app/private_keys" ] || KEEP_KEYS+=(--exclude 'hub/app/private_keys/')
-
-rsync -avz --delete "${KEEP_KEYS[@]}" \
+# "P" protects: a checkout with some or all private keys missing must not delete the ones on the Pi.
+rsync -avz --delete \
+  --filter 'P /hub/app/private_keys/***' \
+  --exclude '.githooks/' \
   -e "ssh -4" \
   --exclude '.git/' \
   --exclude '.env' \

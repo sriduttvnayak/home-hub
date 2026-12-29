@@ -42,6 +42,7 @@ Load order in `index.html`: `base.css` → `family.css` → `around.css` → `op
 ## Power & Performance Invariants
 
 - **No infinite CSS animations** (`@keyframes` intentionally omitted so iPad ProMotion drops to low idle Hz).
+- **3D house** loads when its tab opens and is removed when it closes or the screen goes black. Device updates change only its labels; the picture is drawn again only if a device is added or moved. After 5 minutes without a touch the page goes back to Home (checked once a minute).
 - **Windy map** never auto-plays (`&play=1` only on clicking `▶ Play`) and is reset to `about:blank` when leaving `Around` or entering Night Mode.
 - **3D pictures** request no animation frames at rest, cap at 30 fps, stop when the page is hidden, and stay still with Reduce Motion.
 - **Clock timer** aligns to the top of each minute (60s interval, not 1s).

@@ -40,7 +40,7 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 - **Privacy:** Never commit `.env`, `data/`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/house.yaml`, `config/logos/`, or `hub/app/private_keys/`. The repo is public: `scripts/check-keys.py` blocks keys before each commit (turn it on in a new clone with `git config core.hooksPath .githooks`) and in CI.
 - **Zero CDN / Zero build step:** Keep frontend as native ES modules + plain CSS served directly by FastAPI.
 - **iPad power budget:** No infinite CSS animations, no auto-playing Windy iframe (`play=1`), unload Windy when hidden, minute-aligned clock tick.
-- **API budget:** Cloud loops pause during Night Mode (10 PM–6 AM) or with zero WebSocket clients. Commute uses on-demand refresh (15m TTL), 7d OSRM cache, and per-route `live_traffic_schedule` (manual refresh forces live with 60s cooldown).
+- **API budget:** Cloud and device loops pause during Night Mode (10 PM–6 AM), behind the black screen, or with zero WebSocket clients. Commute uses on-demand refresh (15m TTL), 7d OSRM cache, and per-route `live_traffic_schedule` (manual refresh forces live with 60s cooldown).
 - **Logging:** Keep `httpx` logger at `WARNING`+ so private `.ics` URLs never leak in logs.
 - **Deploy vs Push:** Deploy to `piger.local` once per finished batch of edits, not after each one; batch `git push` to 1–3×/day max.
 

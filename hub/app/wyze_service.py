@@ -279,18 +279,24 @@ class WyzePlugService:
         raise RuntimeError("Unreachable")
 
     async def list_devices(self) -> List[Dict[str, Any]]:
-        """Every device on the Wyze account. Only uses a session that already works; never logs in for this."""
+        """Every device on the Wyze account; on/off is None unless it was read just now.
+
+        Only uses a session that already works; never logs in for this.
+        """
         async with self._lock:
             if self._client is not None:
                 try:
                     self._devices = await asyncio.to_thread(self._list_devices_sync)
+                    return self._devices
                 except Exception as exc:
                     logger.warning("Wyze device list failed: %s", type(exc).__name__)
-        return self._devices
+            return [{**d, "is_on": None} for d in self._devices]
 
     def _list_devices_sync(self) -> List[Dict[str, Any]]:
         out = []
         for d in self._client.devices_list():
+            if d is None:  # the SDK could not read this one
+                continue
             kind = getattr(d, "type", "") or ""
             out.append({
                 "mac": d.mac,

@@ -99,6 +99,7 @@ class LanDevice:
                 raise ConnectionError(f"{self.label} not found on the network (last seen at {host})")
             logger.info("%s is now at %s (was %s)", self.label, found, host)
             host = found
+            self._remember(host)  # before reading: if that fails, the next poll must not go back to the old address
             result = read(host)
         self._last_search = None
         self._remember(host)

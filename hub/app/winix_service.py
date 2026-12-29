@@ -340,6 +340,7 @@ class WinixService:
                 "devices": [],
             }
             fallback["configured"] = True
+            fallback["stale"] = True  # these readings are from an earlier sync
             fallback["error"] = f"Winix login/device list failed: {safe_error(exc)}"
             self._latest = fallback
             return fallback

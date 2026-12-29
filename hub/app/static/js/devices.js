@@ -85,7 +85,8 @@ function toggleHouseLabels() {
 
 /** The 3D view exists only while it is on screen, so its graphics memory is free the rest of the time. */
 async function syncHouse() {
-  const wanted = () => state.activeTab === "robops" && state.opsSection === "house" && Boolean(state.devices && state.devices.house);
+  const awake = () => $("night-overlay").classList.contains("hidden"); // never draw behind the black night screen
+  const wanted = () => awake() && state.activeTab === "robops" && state.opsSection === "house" && Boolean(state.devices && state.devices.house);
   if (!wanted()) {
     if (house) house.dispose();
     house = null;

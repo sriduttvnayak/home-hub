@@ -10,6 +10,14 @@ import { renderRoutine } from "./routine.js";
 /* ---------- API Calls ---------- */
 const isAwake = () => $("night-overlay").classList.contains("hidden");
 let lastHealthAt = 0;
+let socket = null;
+const HOUSE_IDLE_MS = 5 * 60 * 1000;
+let touchedAt = Date.now();
+
+/** Tell the hub whether the black night screen is showing, so it can stop refreshing the devices meanwhile. */
+function reportScreen() {
+  if (socket && socket.readyState === 1) socket.send(isAwake() ? "screen:on" : "screen:off");
+}
 
 async function fetchHealth() {
   lastHealthAt = Date.now();
@@ -139,10 +147,12 @@ let wsRetryMs = 1000;
 function connectWebSocket() {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+  socket = ws;
 
   ws.onopen = () => {
     wsRetryMs = 1000;
     setOnlineState(true);
+    reportScreen();
     fetchHealth();
   };
 
@@ -232,6 +242,7 @@ function bindEvents() {
   });
 
   $("house-names").addEventListener("click", toggleHouseLabels);
+  ["pointerdown", "pointerup", "keydown"].forEach((type) => window.addEventListener(type, () => { touchedAt = Date.now(); }, true));
 
   $("btn-winix-refresh").addEventListener("click", async () => {
     try {
@@ -431,6 +442,8 @@ setInterval(() => {
   if (isAwake()) ["todo-board", "member-tasks"].forEach((id) => applyThemes($(id)));
   // Every minute while awake, every 10 min behind the black night screen
   if (isAwake() || Date.now() - lastHealthAt >= 10 * 60 * 1000) fetchHealth();
+  // The 3D house keeps drawing the dog, so go back Home once nobody uses it (also behind the black screen, ready for the morning)
+  if (state.activeTab === "robops" && state.opsSection === "house" && Date.now() - touchedAt >= HOUSE_IDLE_MS) switchTab("family");
 }, 60000);
 setInterval(() => {
   // Never load the map behind the black night screen; tickClock() restores it in the morning
@@ -446,4 +459,4 @@ setInterval(() => {
 initialLoad();
 connectWebSocket();
 
-export { fetchHistory };
+export { reportScreen, fetchHistory };

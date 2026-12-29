@@ -11,7 +11,7 @@ import types
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -265,11 +265,14 @@ globalThis.setInterval = (fn, ms) => { (timers[ms] ??= []).push(fn); return 0; }
 const fire = (ms) => timers[ms].forEach((f) => f());
 globalThis.setTimeout = () => 0;
 globalThis.requestAnimationFrame = () => 0;
-globalThis.window = { location: { protocol: "http:", host: "hub" }, addEventListener() {} };
+const onWindow = {};
+globalThis.window = { location: { protocol: "http:", host: "hub" }, addEventListener(type, fn) { onWindow[type] = fn; } };
 globalThis.sessionStorage = { getItem: () => null, setItem() {} };
 const calls = [];
 globalThis.fetch = (url) => { calls.push(url); return Promise.reject(new Error("offline")); };
-globalThis.WebSocket = class {};
+const sent = [];
+let socket;
+globalThis.WebSocket = class { constructor() { socket = this; this.readyState = 1; } send(m) { sent.push(m); } };
 let clock;
 const RealDate = Date;
 globalThis.Date = class extends RealDate {
@@ -292,6 +295,51 @@ state.nightPeekUntil = clock + 15000; tickClock(); out.nightPeek = map();
 state.nightPeekUntil = 0;
 at(11, 6, 0); tickClock(); out.morning = map();
 switchTab("family"); tickClock(); out.otherTab = map();
+"""
+
+_NODE_HOUSE = """
+(await import("node:fs")).writeFileSync("house3d.js", `export const createHouse = () => {
+  globalThis.open = (globalThis.open || 0) + 1;
+  return { show() {}, dispose() { globalThis.open -= 1; } };
+};`); // counts the 3D views that are drawing
+await import("./house3d.js");
+const drawing = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); return globalThis.open || 0; };
+state.devices = { house: { rooms: [] }, devices: [] };
+switchTab("robops"); tickClock(); out.evening = await drawing();
+at(10, 22, 0); tickClock(); out.night = await drawing();
+switchTab("robops"); out.nightUpdate = await drawing();
+at(11, 6, 0); tickClock(); out.morning = await drawing();
+"""
+
+_NODE_SCREEN = """
+tickClock(); socket.onopen();
+state.nightManual = true; tickClock(); tickClock(); // the Night button, at 9 PM
+socket.onopen(); // the hub restarted meanwhile
+state.nightManual = false; tickClock();
+out.sent = sent;
+"""
+
+_NODE_HOUSE_IDLE = """
+const { showOpsSection } = await import("./devices.js");
+const after = (minutes) => { for (let i = 0; i < minutes; i++) { clock += 60000; fire(60000); } return state.activeTab; };
+const touch = () => onWindow.pointerdown();
+touch(); switchTab("robops"); out.fourMinutes = after(4);
+touch(); out.touchedAgain = after(4);
+out.idle = after(1);
+touch(); switchTab("robops"); out.section = state.opsSection;
+showOpsSection("devices"); out.deviceList = after(20);
+switchTab("around"); showOpsSection("house"); out.otherTab = after(20);
+touch(); switchTab("robops"); state.nightManual = true; tickClock(); out.black = after(6);
+"""
+
+_NODE_HOUSE_UPDATES = """
+const { layoutKey, labelOf } = await import("./house3d.js");
+const house = { rooms: [{ id: "hall", rect: [0, 0, 5, 9] }] };
+const lamp = { mac: "a", name: "Lamp", room: "hall", at: [1, 1], turn: 0, online: true, is_on: true, group: "plugs" }, phone = { mac: "b", name: "Phone", room: null, online: true };
+const key = (...d) => layoutKey(house, d) === layoutKey(house, [lamp, phone]);
+out.same = [key({ ...lamp, is_on: false }, phone), key(phone, { ...lamp, online: false }), key(lamp)];
+out.redrawn = [key(phone), key({ ...lamp, at: [2, 1] }, phone)];
+out.labels = [labelOf(lamp).text, labelOf({ ...lamp, is_on: false }).text, labelOf({ ...lamp, online: false }).text];
 """
 
 _NODE_IDLE = """
@@ -322,6 +370,9 @@ process.exit(0);
 def _run_frontend(scenario: str) -> dict:
     """Run the real frontend modules in Node against a stub DOM and a fake clock."""
     with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "vendor").symlink_to(HUB_DIR / "app/static/vendor")
+        td = f"{td}/js"
+        Path(td).mkdir()
         for f in (HUB_DIR / "app/static/js").glob("*.js"):
             shutil.copy(f, td)
         (Path(td) / "package.json").write_text('{"type": "module"}', encoding="utf-8")
@@ -330,6 +381,75 @@ def _run_frontend(scenario: str) -> dict:
     if res.returncode != 0:
         raise AssertionError(res.stderr)
     return json.loads(res.stdout.strip().splitlines()[-1])
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class TestNightHouse(unittest.TestCase):
+    def test_house_is_not_drawn_behind_the_night_screen(self) -> None:
+        self.assertEqual(_run_frontend(_NODE_HOUSE), {"evening": 1, "night": 0, "nightUpdate": 0, "morning": 1})
+
+
+class TestBlackScreen(unittest.TestCase):
+    def test_only_a_lit_dashboard_counts(self) -> None:
+        with patch.object(main, "_is_night_quiet_hours", return_value=False):
+            manager, ipad, phone = main.ConnectionManager(), object(), object()
+            with patch.object(main, "ws_manager", manager):
+                seen = [main._should_poll_cloud(True)]
+                manager._connections.add(ipad)
+                seen.append(main._should_poll_cloud(True))
+                manager.set_dark(ipad, True)
+                seen.append(main._should_poll_cloud(True))
+                manager._connections.add(phone)
+                seen.append(main._should_poll_cloud(True))
+                manager.disconnect(phone)
+                manager.set_dark(ipad, False)
+                seen.append(main._should_poll_cloud(True))
+        self.assertEqual(seen, [False, True, False, True, True])
+
+    def test_devices_are_read_once_and_then_only_for_a_lit_screen(self) -> None:
+        class Stop(BaseException):
+            pass
+
+        loops = {"_winix_loop": "winix_service", "_dyson_loop": "dyson_service", "_shark_loop": "shark_service",
+                 "_lennox_loop": "lennox_service", "_devices_loop": "devices_service", "_plug_loop": "wyze_service"}
+        for loop, name in loops.items():
+            reads, sleeps, gates = [], [], [False, False, True, False]
+
+            async def refresh():
+                reads.append(len(sleeps))
+                return {}
+
+            async def sleep(seconds):
+                sleeps.append(seconds)
+                if len(sleeps) == len(gates):
+                    raise Stop
+
+            service = MagicMock(refresh=refresh, mac="")
+            service.get_cached.return_value = {"configured": True, "synced_at_utc": None, "auth_expired": False, "is_on": None}
+            with self.subTest(loop), patch.object(main, name, service), patch.object(main.asyncio, "sleep", sleep), \
+                    patch.object(main.ws_manager, "broadcast", AsyncMock()), \
+                    patch.object(main, "_is_night_quiet_hours", return_value=False), \
+                    patch.object(main.ws_manager, "has_clients", side_effect=lambda: gates[len(sleeps)]):
+                with self.assertRaises(Stop):
+                    asyncio.run(getattr(main, loop)())
+                self.assertEqual(reads, [0, 2])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_page_reports_when_the_black_screen_comes_and_goes(self) -> None:
+        self.assertEqual(_run_frontend(_NODE_SCREEN), {"sent": ["screen:on", "screen:off", "screen:off", "screen:on"]})
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_device_updates_change_labels_without_drawing_the_house_again(self) -> None:
+        self.assertEqual(_run_frontend(_NODE_HOUSE_UPDATES), {
+            "same": [True, True, True], "redrawn": [False, False], "labels": ["Lamp · On", "Lamp · Off", "Lamp · Offline"]})
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class TestIdleHouse(unittest.TestCase):
+    def test_house_goes_back_home_after_five_minutes_without_a_touch(self) -> None:
+        self.assertEqual(_run_frontend(_NODE_HOUSE_IDLE), {
+            "fourMinutes": "robops", "touchedAgain": "robops", "idle": "family", "section": "house",
+            "deviceList": "robops", "otherTab": "around", "black": "family"})
 
 
 class TestNightWindyMap(unittest.TestCase):

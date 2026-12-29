@@ -55,6 +55,20 @@ def _turn(entry: Dict[str, Any]) -> float:
     return entry["turn"] if isinstance(entry.get("turn"), (int, float)) else 0
 
 
+_reported: set = set()  # house.yaml is read often, so each mistake is logged once
+
+
+def _entries(value: Any, where: str) -> List[Dict[str, Any]]:
+    """The mappings in a house.yaml list; anything else in it is skipped and logged."""
+    items = value if isinstance(value, list) else [] if value is None else [value]
+    for item in items:
+        problem = f"{str(item)[:40]!r} in {where}"
+        if not isinstance(item, dict) and problem not in _reported:
+            _reported.add(problem)
+            logger.warning("house.yaml: skipped %s, expected {key: value} entries", problem)
+    return [item for item in items if isinstance(item, dict)]
+
+
 def load_house(path: str) -> Dict[str, Any]:
     """Read config/house.yaml: rooms, doors and, per MAC, the owner's name, group and room. Skips entries that make no sense."""
     empty: Dict[str, Any] = {"rooms": [], "doors": [], "windows": [], "glass_doors": [], "devices": {}}
@@ -65,13 +79,13 @@ def load_house(path: str) -> Dict[str, Any]:
              "open": bool(r.get("open")), "rect": r["rect"],
              "furniture": [
                  {"item": str(f.get("item")), "at": f["at"], "turn": _turn(f)}
-                 for f in r.get("furniture") or [] if _numbers(f.get("at"), 2)
+                 for f in _entries(r.get("furniture"), f"furniture of room {r['id']}") if _numbers(f.get("at"), 2)
              ]}
-            for r in raw.get("rooms") or [] if r.get("id") and _numbers(r.get("rect"), 4)
+            for r in _entries(raw.get("rooms"), "rooms") if r.get("id") and _numbers(r.get("rect"), 4)
         ]
-        ids = {r["id"] for r in rooms}
+        ids = [r["id"] for r in rooms]  # a list, so that a mistyped room of any kind can be looked up
         devices = {}
-        for d in raw.get("devices") or []:
+        for d in _entries(raw.get("devices"), "devices"):
             mac = norm_mac(d.get("mac"))
             if mac:
                 devices[mac] = {
