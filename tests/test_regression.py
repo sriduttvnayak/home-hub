@@ -239,9 +239,9 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             commute_yaml = Path(td) / "commute.yaml"
             commute_yaml.write_text(
-                "origin:\n  lat: 37.26\n  lon: -121.92\n"
+                "origin:\n  lat: 37.77\n  lon: -122.42\n"
                 "destinations:\n"
-                "  - id: adobe\n    name: Adobe\n    lat: 37.33\n    lon: -121.89\n",
+                "  - id: office\n    name: Office\n    lat: 37.79\n    lon: -122.40\n",
                 encoding="utf-8",
             )
             cfg = Settings(cache_dir=td, commute_file=str(commute_yaml), tomtom_api_key="test-key")
@@ -331,9 +331,9 @@ class TestCommuteAndWeatherResilience(unittest.TestCase):
             # Manual refresh (force_live=True) pulls TomTom even outside schedule
             commute_yaml = Path(td) / "commute.yaml"
             commute_yaml.write_text(
-                "origin:\n  lat: 37.26\n  lon: -121.92\n"
+                "origin:\n  lat: 37.77\n  lon: -122.42\n"
                 "destinations:\n"
-                "  - id: office\n    name: Office\n    lat: 37.33\n    lon: -121.89\n"
+                "  - id: office\n    name: Office\n    lat: 37.79\n    lon: -122.40\n"
                 "    live_traffic_schedule:\n      weekdays: '07:00-07:01'\n",
                 encoding="utf-8",
             )

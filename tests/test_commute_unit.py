@@ -132,8 +132,8 @@ class TestCommuteCachingAndCooldown(unittest.TestCase):
     def test_tomtom_traffic_severity_bands(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             svc = CommuteService(Settings(cache_dir=td, tomtom_api_key="k"))
-            origin = {"lat": 37.26, "lon": -121.92}
-            dest = {"id": "x", "name": "X", "lat": 37.33, "lon": -121.89}
+            origin = {"lat": 37.77, "lon": -122.42}
+            dest = {"id": "x", "name": "X", "lat": 37.79, "lon": -122.40}
 
             import httpx
 

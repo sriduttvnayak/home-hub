@@ -148,9 +148,9 @@ class TestTomTomExpiryAndQuotaFallback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             commute_yaml = Path(td) / "commute.yaml"
             commute_yaml.write_text(
-                "origin:\n  lat: 37.26\n  lon: -121.92\n"
+                "origin:\n  lat: 37.77\n  lon: -122.42\n"
                 "destinations:\n"
-                "  - id: office\n    name: Office\n    lat: 37.33\n    lon: -121.89\n",
+                "  - id: office\n    name: Office\n    lat: 37.79\n    lon: -122.40\n",
                 encoding="utf-8",
             )
             for status_code in (401, 403, 429):
