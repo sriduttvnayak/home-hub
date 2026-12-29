@@ -81,7 +81,7 @@ class TestWinixUnit(unittest.TestCase):
         try:
             from app.winix_service import _winix_decrypt, _winix_encrypt
             payload = {"hello": "winix", "n": 42}
-            with patch("app.winix_service.read_private_key", return_value="ab" * 32):  # the real key is not in git
+            with patch("app.winix_service.read_private_key", lambda name: "ab" * (16 if "iv" in name else 32)):  # the real key is not in git
                 self.assertEqual(_winix_decrypt(_winix_encrypt(payload)), payload)
         except ImportError:
             self.skipTest("pycryptodome not installed")

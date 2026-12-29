@@ -87,7 +87,6 @@ WINIX_MOBILE_HEADERS = {
     "Accept": "application/octet-stream",
     "User-Agent": "Dart/3.11 (dart:io)",
 }
-WINIX_AES_IV = bytes.fromhex("dfd55f316e72e97b905f8739005c99a7")
 WINIX_COGNITO_CLIENT_ID = "5rjk59c5tt7k9g8gpj0vd2qfg9"
 WINIX_COGNITO_USER_POOL_ID = "us-east-1_Ofd50EosD"
 WINIX_COGNITO_IDENTITY_POOL_ID = "us-east-1:84008e15-d6af-4698-8646-66d05c1abe8b"
@@ -100,11 +99,18 @@ WINIX_MOBILE_META = {
 }
 
 
+def _winix_cipher() -> Any:
+    from Crypto.Cipher import AES
+
+    key, iv = (bytes.fromhex(read_private_key(name)) for name in ("winix_aes_key.txt", "winix_aes_iv.txt"))
+    return AES.new(key, AES.MODE_CBC, iv)
+
+
 def _winix_encrypt(payload: Dict[str, Any]) -> bytes:
     from Crypto.Cipher import AES
     from Crypto.Util.Padding import pad
 
-    cipher = AES.new(bytes.fromhex(read_private_key("winix_aes_key.txt")), AES.MODE_CBC, WINIX_AES_IV)
+    cipher = _winix_cipher()
     return cipher.encrypt(pad(json.dumps(payload).encode("utf-8"), AES.block_size))
 
 
@@ -112,7 +118,7 @@ def _winix_decrypt(ciphertext: bytes) -> Dict[str, Any]:
     from Crypto.Cipher import AES
     from Crypto.Util.Padding import unpad
 
-    cipher = AES.new(bytes.fromhex(read_private_key("winix_aes_key.txt")), AES.MODE_CBC, WINIX_AES_IV)
+    cipher = _winix_cipher()
     raw = unpad(cipher.decrypt(ciphertext), AES.block_size).decode("utf-8")
     return json.loads(raw)
 
