@@ -148,6 +148,90 @@ const patchwork = () => picture(6.4, 512, (c, s, rand) => {
     c.fillRect(rand() * s, rand() * s, 1.5, 3 + rand() * 5);
   }
 });
+/** Big soft circles in watercolors on cream. */
+const circles = () => picture(7, 1024, (c, s, rand) => {
+  c.fillStyle = "#f1ede6";
+  c.fillRect(0, 0, s, s);
+  for (let j = 0; j < 5; j++) {
+    for (let i = 0; i < 5; i++) {
+      const x = (i + 0.3 + rand() * 0.4) * (s / 5), y = (j + 0.3 + rand() * 0.4) * (s / 5), r = s * (0.045 + rand() * 0.05);
+      const glow = c.createRadialGradient(x, y, r * 0.2, x, y, r), color = ["233,181,150", "236,200,142", "176,180,192", "214,201,182", "231,190,178"][floor(rand() * 5)];
+      glow.addColorStop(0, `rgba(${color},.55)`);
+      glow.addColorStop(1, `rgba(${color},.95)`);
+      c.fillStyle = glow;
+      c.beginPath();
+      c.arc(x, y, r, 0, 7);
+      c.fill();
+    }
+  }
+});
+/** Six-sided tiles; the picture holds 2 by 2 of them so that it repeats without a seam. */
+const hexagons = (feet, colors, joint) => () => {
+  const map = picture(feet, 512, (c, s, rand) => {
+    c.fillStyle = joint;
+    c.fillRect(0, 0, s, s);
+    const hex = (x, y, color) => {
+      c.fillStyle = color;
+      c.beginPath();
+      for (let k = 0; k < 6; k++) c.lineTo(x + sin((k * PI) / 3) * (s / 4 / 0.866 - 5), y + cos((k * PI) / 3) * (s / 3 - 5));
+      c.fill();
+    };
+    for (let j = 0; j < 2; j++) {
+      for (let i = 0; i < 2; i++) {
+        const x = (i + 0.25 + j * 0.5) * (s / 2), y = (j + 0.5) * (s / 2), color = colors[floor(rand() * colors.length)];
+        for (const dx of [-s, 0, s]) for (const dy of [-s, 0, s]) hex(x + dx, y + dy, color);
+      }
+    }
+  });
+  map.repeat.y /= 1.732;
+  return map;
+};
+const slanted = (make) => () => {
+  const map = make();
+  map.rotation = PI / 4;
+  return map;
+};
+/** Rows of flowers and leaves, as on printed cotton or a woven rug. */
+const floral = (ground, colors, feet, soft, n = 6) => () => picture(feet, 512, (c, s, rand) => {
+  c.fillStyle = ground;
+  c.fillRect(0, 0, s, s);
+  const t = s / n;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const x = (i + 0.5) * t, y = (j + 0.5) * t, big = (i + j) % 2 === 0;
+      c.save();
+      c.translate(x, y);
+      c.rotate(rand() * 6);
+      c.globalAlpha = soft;
+      for (const [r, color] of big ? [[0.4, colors[0]], [0.28, colors[1]], [0.14, ground]] : [[0.26, colors[2]], [0.13, colors[0]]]) {
+        c.fillStyle = color;
+        for (let k = 0; k < 7; k++) {
+          c.rotate((2 * PI) / 7);
+          c.beginPath();
+          c.ellipse(t * r * 0.55, 0, t * r * 0.5, t * r * 0.26, 0, 0, 7);
+          c.fill();
+        }
+      }
+      c.restore();
+    }
+  }
+  for (let i = 0; i < 2600; i++) {
+    c.fillStyle = rand() < 0.5 ? ground : colors[floor(rand() * 3)];
+    c.globalAlpha = 0.35 * soft;
+    c.fillRect(rand() * s, rand() * s, 2 + rand() * 4, 2);
+  }
+});
+const reeds = () => picture(1.2, 256, (c, s, rand) => {
+  for (let y = 0; y < s; y += 8) {
+    const tone = rand();
+    c.fillStyle = `rgb(${floor(150 + tone * 50)},${floor(98 + tone * 42)},${floor(45 + tone * 30)})`;
+    c.fillRect(0, y, s, 7);
+    c.fillStyle = "rgba(60,32,10,.55)";
+    c.fillRect(0, y + 7, s, 1.5);
+  }
+  c.fillStyle = "rgba(70,40,15,.5)";
+  for (let x = 0; x < s; x += 64) c.fillRect(x, 0, 3, s);
+});
 /** Night sky with planets and stars, once around. */
 const space = () => picture(1, 1024, (c, s, rand) => {
   c.fillStyle = "#1d2a5c";
@@ -184,6 +268,35 @@ const SURFACES = {
   cherry: { map: cloth("#a92f2f"), roughness: 0.95 },
   pine: { color: "#2f5a3a", roughness: 0.85 },
   bulb: { color: "#ffe9b0", emissive: "#ffd27a", emissiveIntensity: 2.4 },
+  hextile: { map: hexagons(2, ["#33373d", "#2b2f35", "#3a3e45"], "#15171a"), roughness: 0.4 },
+  graytile: { map: tiles(4, 2, ["#d3d1ce", "#cbc9c6", "#dad8d5"], "#b3b0ac"), roughness: 0.3 },
+  stonetile: { map: slanted(tiles(7, 4, ["#d2cbbf", "#c6beb1", "#dad4c9", "#cdc4b5"], "#8f877b")), roughness: 0.4 },
+  brick: { map: tiles(2, 3, ["#eef0ee", "#e6e9e7", "#f4f5f3"], "#b9bdbb"), roughness: 0.2 },
+  wallpaper: { map: floral("#46584c", ["#d9c89a", "#7f9684", "#93a894"], 2.2, 0.95, 6), roughness: 0.9 },
+  denim: { map: cloth("#34466f"), roughness: 0.95 },
+  haze: { map: cloth("#9fb0cc"), roughness: 0.95 },
+  teal: { map: cloth("#35565a", 0.4), roughness: 1 },
+  granite: { map: speckle("#cfcac2", ["#4a4643", "#8c857c", "#f3f0ea"]), roughness: 0.2 },
+  mocha: { color: "#2e2523", roughness: 0.4 },
+  honey: { map: wood("#9a5528"), roughness: 0.4 },
+  chestnut: { map: wood("#54382b", 0.2), roughness: 0.45 },
+  circles: { map: circles, roughness: 1 },
+  persian: { map: floral("#e6e0d2", ["#4a4240", "#8a7a70", "#2f2b2c"], 3, 0.6, 12), roughness: 1 },
+  sketch: { map: floral("#f3ede0", ["#b5aa9c", "#ded4c4", "#cbbfae"], 2.6, 0.4, 8), roughness: 0.95 },
+  graphite: { color: "#45454a", roughness: 0.55 },
+  bronze: { map: cloth("#8a6f4e"), roughness: 0.8 },
+  rose: { map: cloth("#dba093"), roughness: 0.9 },
+  stars: { map: floral("#27395f", ["#3d6b62", "#c9b48a", "#4c679c"], 2, 0.6, 6), roughness: 0.95 },
+  stripes: { map: () => picture(0.5, 64, (c, s) => { c.fillStyle = "#f2f0ec"; c.fillRect(0, 0, s, s); c.fillStyle = "#3a4256"; c.fillRect(0, 0, s, s * 0.45); }), roughness: 0.95 },
+  terracotta: { color: "#b07a63", roughness: 0.95 },
+  midnight: { color: "#262d38", roughness: 0.9 },
+  reeds: { map: reeds, roughness: 0.9 },
+  blockprint: { map: floral("#f0dccb", ["#c4674f", "#8f9d7c", "#d58a6e"], 2.4, 0.85, 10), roughness: 0.95 },
+  oriental: { map: floral("#ebe6dd", ["#a99a8d", "#cfc4b8", "#b9aba0"], 4, 0.55, 14), roughness: 1 },
+  fern: { map: cloth("#2c5a38"), roughness: 0.95 },
+  espresso: { map: wood("#3a231c", 0.2), roughness: 0.45 },
+  birch: { map: wood("#dcb98a"), roughness: 0.55 },
+  cartblue: { color: "#2f4d6e", roughness: 0.5 },
   mottled: { map: mottled, roughness: 1 },
   space: { map: space, roughness: 0.8 },
   ledger: { map: ledger, roughness: 0.85 },

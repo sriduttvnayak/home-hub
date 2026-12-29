@@ -6,6 +6,7 @@ import { ITEMS, BUILT_IN, furniture, deviceModel } from "./house-furniture.js";
 import { createPet } from "./house-pet.js";
 
 const LOW = 3.2, TALL = 7.4, WALL_W = 0.42; // feet, like every size here
+const TILES = { "hex-floor": "hextile", "gray-floor": "graytile", "stone-floor": "stonetile" }; // items in house.yaml that change a room's floor
 const FLOORS = { bath: "bluetile", kitchen: "cream", garage: "concrete" }; // everything else has planks
 const SHARP = 32; // from this many on, the averaged picture alone is shown
 const LABEL = { vacuum: 3.4, thermostat: 5.2 }; // how high a name floats: these two share a wall
@@ -374,7 +375,7 @@ function createHouse(host, onPick) {
 
     for (const { kind, furniture: own, rect: [x, y, w, d] } of rooms) {
       for (const [a, b] of [[x, y], [x + w, y], [x, y + d], [x + w, y + d]]) { corner(a, b, -0.5); corner(a, b, LOW); }
-      base.push(slab(x, y, w, d, FLOORS[kind] || "planks", 0.01), box(w + 0.6, 0.5, d + 0.6, "plinth", x + w / 2, y + d / 2, -0.5, 0));
+      base.push(slab(x, y, w, d, own.map((f) => TILES[f.item]).find(Boolean) || FLOORS[kind] || "planks", 0.01), box(w + 0.6, 0.5, d + 0.6, "plinth", x + w / 2, y + d / 2, -0.5, 0));
       const door = doors.find(([x1, y1, x2, y2]) => (x1 === x2 && (Math.abs(x1 - x) < 0.05 || Math.abs(x1 - x - w) < 0.05) && y1 >= y - 0.05 && y2 <= y + d + 0.05));
       const doorSide = door && (door[1] + door[3]) / 2 > y + d / 2 ? 1 : -1;
       base.push(...(own.length
@@ -389,6 +390,27 @@ function createHouse(host, onPick) {
         [TALL - 0.15, LOW].forEach((high, i) => {
           const parts = BUILT_IN[f.item](high);
           if (parts.length) versions[i].push(placed(parts, x + f.at[0], y + f.at[1], f.turn));
+        });
+      }
+    }
+    // "accent-wall" paints the room's side of the outer wall at its back
+    for (const { furniture: own, rect: [x, y, w, d] } of rooms) {
+      for (const f of own.filter((v) => v.item === "accent-wall")) {
+        const way = wayOf(f.turn), flat = way === "n" || way === "s", at = { n: y, s: y + d, w: x, e: x + w }[way];
+        if (!way) continue;
+        const [from, to] = flat ? [x, x + w] : [y, y + d], face = { flat, at: at + (way === "n" || way === "w" ? 0.235 : -0.235) };
+        const holes = [...windows, ...glassDoors, ...doors].filter(([x1, y1, x2, y2]) => (flat ? y1 === y2 && Math.abs(y1 - at) < 0.05 : x1 === x2 && Math.abs(x1 - at) < 0.05))
+          .map(([x1, y1, x2, y2]) => (flat ? [Math.min(x1, x2), Math.max(x1, x2)] : [Math.min(y1, y2), Math.max(y1, y2)])).filter(([a, b]) => a >= from && b <= to).sort((a, b) => a[0] - b[0]);
+        [[TALL, 2.45, 6.35], [LOW, 1.25, LOW]].forEach(([high, sill, head], i) => {
+          const coat = (a, b, low, top) => { if (b - a > 0.05 && top > low) outer[way][i].push(stretch({ ...face, from: a, to: b }, low, top, "midnight", 0.05, 0)); };
+          let start = from + WALL_W / 2;
+          for (const [a, b] of holes) {
+            coat(start, a, 0.35, high);
+            coat(a, b, 0.35, sill);
+            coat(a, b, head, high);
+            start = b;
+          }
+          coat(start, to - WALL_W / 2, 0.35, high);
         });
       }
     }
@@ -407,7 +429,20 @@ function createHouse(host, onPick) {
       outer[o.side][0].push(...fillTall(o), stretch(o, TALL, TALL + 0.05, "trim"));
       outer[o.side][1].push(...fillLow(o));
     };
-    for (const o of windows) opening(o, (p) => [...glazing(p, 2.5, 6.3, TALL), ...(p.to - p.from > 4 ? [drapes(p, p.side, 2.1)] : [])], (p) => glazing(p, 1.3, LOW, LOW));
+    // house.yaml's "woven-shade" or "blinds" near a window hang there instead of curtains; "bare-window" keeps it plain
+    const shades = rooms.flatMap(({ furniture: own, rect: [x, y] }) => own.filter((f) => ["woven-shade", "blinds", "bare-window"].includes(f.item)).map((f) => [x + f.at[0], y + f.at[1], f.item]));
+    const dress = (p) => {
+      const mid = (p.from + p.to) / 2, inward = p.side === "n" || p.side === "w" ? 0.34 : -0.34;
+      const shade = shades.find(([x, y]) => Math.hypot(x - (p.flat ? mid : p.at), y - (p.flat ? p.at : mid)) < 2.5);
+      if (shade) {
+        const at = { ...p, at: p.at + inward };
+        if (shade[2] === "bare-window") return [];
+        if (shade[2] === "blinds") return [stretch(at, 6.3, 6.6, "trim", 0.2, 0.4), ...Array.from({ length: 21 }, (_, i) => stretch(at, 2.6 + i * 0.18, 2.75 + i * 0.18, "trim", 0.05, 0.2))];
+        return [stretch(at, 2.55, 6.9, "reeds", 0.08, 0.4), stretch(at, 6.35, 6.95, "reeds", 0.16, 0.5)];
+      }
+      return p.to - p.from > 4 ? [drapes(p, p.side, 2.1)] : [];
+    };
+    for (const o of windows) opening(o, (p) => [...glazing(p, 2.5, 6.3, TALL), ...dress(p)], (p) => glazing(p, 1.3, LOW, LOW));
     for (const o of glassDoors) opening(o, (p) => glazing(p, 0.12, 6.7, TALL), (p) => glazing(p, 0.12, LOW, LOW));
     for (const o of doors) opening(o, (p) => entrance(p, p.side), () => []);
 

@@ -91,9 +91,6 @@ async function syncHouse() {
     house = null;
     return;
   }
-  const loose = state.devices.devices.filter((d) => !d.room && d.group !== "phones"); // phones and laptops move around
-  $("house-unplaced-count").textContent = String(loose.length);
-  $("house-unplaced").replaceChildren(...loose.map(deviceRow));
   if (!house && !opening) {
     opening = true;
     try {

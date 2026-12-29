@@ -6,7 +6,12 @@
 # open: true draws no walls of its own
 # furniture (optional, instead of what `kind` brings): item is desk, bed, twin-bed, sofa-set, fireplace-console, nightstand, plant, tree, couch, end-table,
 # arc-lamp, area-rug, mat, ottoman, play-couch, kids-table, tent, play-center, sectional, armchair, wing-chair,
-# basket, cube-shelf, fig, christmas-tree, plant-stand, plant-table, patch-rug, or for an outer wall fireplace-wall or hanging-shelf; at is its middle in feet from the room's
+# basket, cube-shelf, fig, christmas-tree, plant-stand, plant-table, patch-rug, print-bed, crib, cart,
+# changing-table, print-rug, pail, dog-bed, slat-bed, arch-bed, dresser, floor-lamp, runner, tray-table, hall-cabinets, cube-bench, floor-cushions,
+# day-bed, standing-desk, backpacks, toilet, walk-in-shower, wood-vanity, bath-mat, teal-mat, tub-shower, over-toilet-shelf, pedestal-sink, potty-ladder, step-stool, bin, green-wallpaper,
+# galley-kitchen, step-tower, family-table, wide-rug, hamper, water-cooler, dog-bowls, arch-cabinet, pantry-door, toy-shelf, book-tower, scooter,
+# (floors: hex-floor, gray-floor, stone-floor; plain window: bare-window)
+# kids-chair, dot-rug, toy-cubes, book-ledge, draped-chair, wall-arch, or for an outer wall fireplace-wall, hanging-shelf, wall-lamp, accent-wall (dark paint) or woven-shade or blinds (at a window); at is its middle in feet from the room's
 # top left corner, turn is in degrees, e.g. furniture: [{item: desk, at: [6, 2]}, {item: twin-bed, at: [10, 5], turn: 180}]
 rooms:
   - {id: bedroom, name: Bedroom, kind: bedroom, rect: [0, 0, 12, 11]}
