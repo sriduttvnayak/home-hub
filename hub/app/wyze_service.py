@@ -114,6 +114,7 @@ class WyzePlugService:
         self.settings = settings
         self._lock = asyncio.Lock()
         self._client: Any = None
+        self._devices: List[Dict[str, Any]] = []
         # Reused across restarts, because Wyze rate-limits logins. Holds an account token: keep it private
         self.session_file = Path(settings.cache_dir) / "wyze_session.json"
         self._plug_mac: Optional[str] = None
@@ -276,6 +277,28 @@ class WyzePlugService:
                     continue
                 raise exc
         raise RuntimeError("Unreachable")
+
+    async def list_devices(self) -> List[Dict[str, Any]]:
+        """Every device on the Wyze account. Only uses a session that already works; never logs in for this."""
+        async with self._lock:
+            if self._client is not None:
+                try:
+                    self._devices = await asyncio.to_thread(self._list_devices_sync)
+                except Exception as exc:
+                    logger.warning("Wyze device list failed: %s", type(exc).__name__)
+        return self._devices
+
+    def _list_devices_sync(self) -> List[Dict[str, Any]]:
+        out = []
+        for d in self._client.devices_list():
+            kind = getattr(d, "type", "") or ""
+            out.append({
+                "mac": d.mac,
+                "name": getattr(d, "nickname", None),
+                "group": "cameras" if "camera" in kind.lower() else "plugs",
+                "is_on": _read_is_on(d) if kind == "Plug" else None,
+            })
+        return out
 
     def _refresh_status_sync(self) -> Dict[str, Any]:
         for attempt in range(2):

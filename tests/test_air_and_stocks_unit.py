@@ -1,18 +1,28 @@
 """Unit tests for Winix, Dyson HP04, and US stock market state logic."""
 from __future__ import annotations
 
+import asyncio
+import base64
+import json
+import os
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import httpx
+
 HUB_DIR = Path(__file__).resolve().parents[1] / "hub"
 if str(HUB_DIR) not in sys.path:
     sys.path.insert(0, str(HUB_DIR))
 
+from app.config import Settings
 from app.dyson_service import _kelvin10_to_f, _parse_int, parse_dyson_payloads
+from app.lennox_service import LennoxCloud, LennoxService, LoginRejected
+from app.shark_service import parse_shark_status
 from app.stocks_service import US_MARKET_HOLIDAYS, compute_us_market_state
 from app.winix_service import parse_winix_attributes
 
@@ -74,6 +84,96 @@ class TestWinixUnit(unittest.TestCase):
             self.assertEqual(_winix_decrypt(_winix_encrypt(payload)), payload)
         except ImportError:
             self.skipTest("pycryptodome not installed")
+
+
+class TestSharkUnit(unittest.TestCase):
+    @staticmethod
+    def _msg(*parts: bytes) -> bytes:
+        return base64.b64encode(b"".join(parts))
+
+    def test_battery_and_status(self) -> None:
+        def battery(pct: int, charging: int = 0) -> bytes:
+            return bytes([0x4A, 4, 0x08, charging, 0x40, pct])  # field 9 {1: charging, 8: percent}
+
+        for mode, status in {6: "cleaning", 7: "returning", 13: "docked", 14: "docked", 99: "unknown"}.items():
+            out = parse_shark_status(self._msg(bytes([0x20, mode]), battery(75)))
+            self.assertEqual(out, {"battery_pct": 75, "charging": False, "status": status})
+        out = parse_shark_status(self._msg(bytes([0x20, 7]), battery(80, charging=3)))
+        self.assertEqual((out["status"], out["charging"]), ("docked", True), "charging means it is on the dock")
+
+    def test_other_messages_are_ignored(self) -> None:
+        for payload in (b"", b"not base64!", self._msg(b"\x20\x06"), self._msg(b"\x4a\x09\x40"), self._msg(b"\x4a\x02\x40\xff")):
+            self.assertIsNone(parse_shark_status(payload), payload)
+
+
+class TestLennoxUnit(unittest.TestCase):
+    """Runs against a made-up Lennox that hands out queued answers, oldest first."""
+
+    def setUp(self) -> None:
+        self.queue, self.calls, self.valid, self.login_status = [], [], "", 200
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        step = request.url.path.rsplit("/", 1)[-1]
+        self.calls.append(step)
+        if step == "authenticate":
+            return httpx.Response(200, json={"serverAssigned": {"security": {"certificateToken": {"encoded": "app"}}}})
+        if step == "login":
+            self.assertIn(b"password=p%26%5Ex", request.content, "special characters must be escaped")
+            self.valid = f"bearer {len(self.calls)}"
+            return httpx.Response(self.login_status, json={
+                "ServerAssignedRoot": {"serverAssigned": {"security": {"userToken": {"encoded": self.valid}}}},
+                "readyHomes": {"homes": [{"systems": [{"sysId": "me"}]}]}})
+        if request.headers["authorization"] != self.valid:
+            return httpx.Response(401)
+        if step == "requestData":
+            return httpx.Response(200, json={})
+        batch, self.queue = self.queue[:2], self.queue[2:]
+        return httpx.Response(200, json={"messages": batch}) if batch else httpx.Response(204)
+
+    @staticmethod
+    def _zone(sender: str = "me", **status: object) -> dict:
+        return {"SenderId": sender, "Data": {"zones": [{"id": 0, "status": status}]}}
+
+    def _cloud(self) -> LennoxCloud:
+        return LennoxCloud("a@b.c", "p&^x", "mapp0", transport=httpx.MockTransport(self._answer), wait_s=0)
+
+    def test_newest_reading_wins_and_an_ended_session_signs_in_again(self) -> None:
+        cloud = self._cloud()
+        self.queue = [
+            self._zone(temperature=66, humidity=57, tempOperation="heating", period={"systemMode": "heat", "hsp": 68, "csp": 85}),
+            {"SenderId": "me", "Data": {"interfaces": [{"info": {"macAddr": "B8D7AF000001"}}]}},
+            self._zone(sender="other", temperature=10),
+            self._zone(temperature=68, tempOperation="off"),
+        ]
+        self.assertEqual(asyncio.run(cloud.read()), {
+            "temp_f": 68, "humidity_pct": 57, "operation": "off", "mode": "heat", "heat_to_f": 68, "cool_to_f": None})
+        self.assertEqual(cloud.mac, "b8:d7:af:00:00:01")
+
+        self.valid, self.calls = "ended", []
+        self.queue = [self._zone(temperature=69)]
+        self.assertEqual(asyncio.run(cloud.read())["temp_f"], 69)
+        self.assertEqual(self.calls.count("login"), 1)
+        with self.assertRaises(TimeoutError):
+            asyncio.run(cloud.read())  # no answer must not pass for a fresh reading
+
+    def test_a_refused_login_is_tried_once_until_a_new_one_is_saved(self) -> None:
+        self.login_status = 400
+        with self.assertRaises(LoginRejected):
+            asyncio.run(self._cloud().read())
+        with tempfile.TemporaryDirectory() as td:
+            svc = LennoxService(Settings(cache_dir=td))
+            self.assertFalse(svc.get_cached()["configured"])
+            svc.login_file.write_text(json.dumps({"email": "a@b.c", "password": "p&^x", "app_id": "mapp0"}), encoding="utf-8")
+            self.calls = []
+            with patch("app.lennox_service.LennoxCloud", lambda *a: self._cloud()):
+                asyncio.run(svc.refresh())
+                out = asyncio.run(svc.refresh())
+                self.assertEqual((self.calls.count("login"), out["login_rejected"]), (1, True))
+                self.assertNotIn("a@b.c", json.dumps(out))
+                self.login_status = 200
+                self.queue = [self._zone(temperature=70)]
+                os.utime(svc.login_file, (1, 1))
+                self.assertEqual(asyncio.run(svc.refresh())["thermostat"]["temp_f"], 70)
 
 
 class TestDysonUnit(unittest.TestCase):

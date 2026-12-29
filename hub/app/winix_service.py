@@ -237,6 +237,12 @@ def _discover_winix_devices_sync(
     return devices
 
 
+def _shown_names(setting: str) -> Dict[str, str]:
+    """Parse WINIX_NAMES ("Bed Room=Guest room; Hall=Entry") into {lower-case app name: name to show}."""
+    pairs = (part.split("=", 1) for part in setting.split(";") if "=" in part)
+    return {old.strip().lower(): new.strip() for old, new in pairs if new.strip()}
+
+
 # Listing devices takes a six-call sign-in; reading their status takes one call each and no sign-in
 DEVICE_LIST_TTL_S = 24 * 3600
 DEVICE_LIST_RECHECK_S = 3600  # sooner when a purifier stops answering
@@ -300,6 +306,9 @@ class WinixService:
                 self.settings.winix_password.strip(),
                 self.token_file,
             )
+            names = _shown_names(self.settings.winix_names)
+            for stub in self._stubs:
+                stub["alias"] = names.get(stub["alias"].strip().lower(), stub["alias"])
             self._stubs_at = time.monotonic()
         return self._stubs
 

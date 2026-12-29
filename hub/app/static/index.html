@@ -191,6 +191,39 @@
             </div>
           </div>
 
+          <!-- Thermostat: hidden until the hub is signed in to Lennox -->
+          <div id="thermostat-card" class="card rail-card hidden">
+            <div class="winix-mini-top">
+              <span class="winix-mini-title">
+                <span id="thermostat-dot" class="status-dot dot-muted"></span>
+                <span id="thermostat-name">Thermostat</span>
+              </span>
+              <span id="thermostat-status" class="aq-pill aq-unknown">--</span>
+            </div>
+            <div class="winix-filter-meta">
+              <span id="thermostat-target"></span>
+              <strong id="thermostat-reading">--</strong>
+            </div>
+          </div>
+
+          <!-- Robot vacuum: hidden until SHARK_HOST is set -->
+          <div id="vacuum-card" class="card rail-card hidden">
+            <div class="winix-mini-top">
+              <span class="winix-mini-title">
+                <span id="vacuum-dot" class="status-dot dot-muted"></span>
+                <span id="vacuum-name">Vacuum</span>
+              </span>
+              <span id="vacuum-status" class="aq-pill aq-unknown">--</span>
+            </div>
+            <div class="winix-filter-row">
+              <div class="winix-filter-meta">
+                <span>Battery</span>
+                <strong id="vacuum-battery">--</strong>
+              </div>
+              <div class="filter-bar-track"><div id="vacuum-bar" class="filter-bar-fill fill-ok"></div></div>
+            </div>
+          </div>
+
           <!-- Compact Markets Card (shown under Winix in 5-Day view) -->
           <div id="rail-markets-card" class="card rail-card clickable" role="button" tabindex="0" title="Tap for full Today Markets view">
             <div class="card-header">
@@ -323,6 +356,28 @@
 
     <!-- TAB 3: OPS-CENTER & BACKYARD TELEMETRY -->
     <main id="view-robops" class="view" role="tabpanel">
+      <div class="seg-mini ops-switch" role="group" aria-label="Ops-Center section">
+        <button class="seg-btn active" data-ops="devices" aria-pressed="true">Home Devices</button>
+        <button class="seg-btn hidden" data-ops="house" aria-pressed="false">House</button>
+        <button class="seg-btn" data-ops="pond" aria-pressed="false">Pond Sensor</button>
+      </div>
+
+      <!-- 3D house: only offered when config/house.yaml has rooms; three.js loads when it is first opened -->
+      <div id="ops-house" class="ops-pane house-pane hidden">
+        <section class="card house-card">
+          <div id="house-view" class="house-view"></div>
+          <div id="house-info" class="house-info" role="status">Drag to turn the house. Tap a device for details.</div>
+        </section>
+        <aside class="card house-side">
+          <div class="device-group-head">
+            <h2 class="device-group-title">Not placed yet</h2>
+            <span id="house-unplaced-count" class="meta-dim"></span>
+          </div>
+          <div id="house-unplaced"></div>
+        </aside>
+      </div>
+
+      <div id="ops-pond" class="ops-pane hidden">
       <!-- Pond Status & Health Strip -->
       <section class="card pond-hero">
         <div class="pond-hero-top">
@@ -420,6 +475,20 @@
         </article>
       </section>
 
+      </div>
+
+      <div id="ops-devices" class="ops-pane">
+      <!-- Everything on the home Wi-Fi, by MAC -->
+      <section class="card devices-section">
+        <div class="pond-title-row">
+          <h2 class="section-heading">Home Devices</h2>
+          <span id="devices-badge" class="badge badge-muted">Checking…</span>
+          <span id="internet-badge" class="badge badge-ok hidden"></span>
+          <span id="devices-sync" class="meta-dim"></span>
+        </div>
+        <div id="devices-grid" class="devices-grid"></div>
+      </section>
+
       <!-- Indoor Air · Winix Smart Air Purifiers & Filter Life -->
       <section class="card winix-section">
         <div class="pond-hero-top">
@@ -442,6 +511,8 @@
           <div class="meta-dim">Add <code>WINIX_USERNAME</code> and <code>WINIX_PASSWORD</code> to <code>.env</code> on your Pi to pull live filter life &amp; air quality.</div>
         </div>
       </section>
+
+      </div>
 
       <!-- Reserved Phase 2 & Phase 4 Placeholders (hidden until active) -->
       <section class="future-grid hidden">

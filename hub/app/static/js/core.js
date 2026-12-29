@@ -1,8 +1,10 @@
 import { ensureWindyMap, unloadWindyMap, maybeRefreshCommuteOnTab, renderAroundWeather, renderCommute } from "./around.js";
 import { fetchHistory } from "./app.js";
+import { syncHouse } from "./devices.js";
 
 const state = {
   activeTab: "family",
+  opsSection: "devices", // what Ops-Center shows: a data-ops from its switch
   calMode: "3day",
   familyView: "home", // what the Family tab shows: a data-view from the sidebar
   memberName: "", // whose personal page it is
@@ -12,6 +14,7 @@ const state = {
   weather: null,
   winix: null,
   stocks: null,
+  devices: null,
   commute: null,
   windyOverlay: "wind",
   windyPlaying: false,
@@ -199,6 +202,7 @@ function switchTab(tab) {
   if (tab !== "around" && state.windyLoaded) {
     unloadWindyMap();
   }
+  syncHouse();
   if (tab === "robops") {
     fetchHistory();
   } else if (tab === "around") {

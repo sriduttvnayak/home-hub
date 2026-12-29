@@ -2,7 +2,8 @@ import { state, $, fmtUptime, tickClock, switchTab, setFamilyView, isMemberOpen,
 import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
 import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar } from "./family.js";
-import { renderDyson, renderWinix, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
+import { renderDyson, renderWinix, renderVacuum, renderThermostat, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
+import { renderDevices, showOpsSection } from "./devices.js";
 import { renderTodos, applyThemes } from "./todo.js";
 import { renderRoutine } from "./routine.js";
 
@@ -98,11 +99,14 @@ function renderFamilyTodos(data) {
 async function initialLoad() {
   await fetchHealth();
   try {
-    const [calRes, weatherRes, winixRes, dysonRes, stocksRes, commuteRes, plugRes, pondRes, todoRes, routineRes] = await Promise.all([
+    const [calRes, weatherRes, winixRes, dysonRes, sharkRes, lennoxRes, devicesRes, stocksRes, commuteRes, plugRes, pondRes, todoRes, routineRes] = await Promise.all([
       fetch("/api/calendar"),
       fetch("/api/weather"),
       fetch("/api/winix"),
       fetch("/api/dyson"),
+      fetch("/api/shark"),
+      fetch("/api/lennox"),
+      fetch("/api/devices"),
       fetch("/api/stocks"),
       fetch("/api/commute"),
       fetch("/api/plug/status"),
@@ -115,6 +119,9 @@ async function initialLoad() {
     if (dysonRes.ok) state.dyson = await dysonRes.json();
     if (winixRes.ok) renderWinix(await winixRes.json());
     else if (state.dyson) renderDyson(state.dyson);
+    if (sharkRes.ok) renderVacuum(await sharkRes.json());
+    if (lennoxRes.ok) renderThermostat(await lennoxRes.json());
+    if (devicesRes.ok) renderDevices(await devicesRes.json());
     if (stocksRes.ok) renderStocks(await stocksRes.json());
     if (commuteRes.ok) renderCommute(await commuteRes.json());
     if (plugRes.ok) renderPlug(await plugRes.json());
@@ -148,6 +155,9 @@ function connectWebSocket() {
         renderWeather(msg.data.weather);
         if (msg.data.dyson) state.dyson = msg.data.dyson;
         renderWinix(msg.data.winix);
+        renderVacuum(msg.data.shark);
+        renderThermostat(msg.data.lennox);
+        renderDevices(msg.data.devices);
         renderStocks(msg.data.stocks);
         renderCommute(msg.data.commute);
         renderPlug(msg.data.plug);
@@ -162,6 +172,12 @@ function connectWebSocket() {
         renderWinix(msg.data);
       } else if (msg.type === "dyson_update") {
         renderDyson(msg.data);
+      } else if (msg.type === "devices_update") {
+        renderDevices(msg.data);
+      } else if (msg.type === "shark_update") {
+        renderVacuum(msg.data);
+      } else if (msg.type === "lennox_update") {
+        renderThermostat(msg.data);
       } else if (msg.type === "stocks_update") {
         renderStocks(msg.data);
       } else if (msg.type === "commute_update") {
@@ -206,8 +222,14 @@ function bindEvents() {
   });
   $("member-tab").addEventListener("click", () => setFamilyView(isMemberOpen() ? "home" : "routines"));
 
-  if ($("family-pond-glance")) $("family-pond-glance").addEventListener("click", () => switchTab("robops"));
-  if ($("family-winix-glance")) $("family-winix-glance").addEventListener("click", () => switchTab("robops"));
+  if ($("family-pond-glance")) $("family-pond-glance").addEventListener("click", () => { showOpsSection("pond"); switchTab("robops"); });
+  if ($("family-winix-glance")) $("family-winix-glance").addEventListener("click", () => { showOpsSection("devices"); switchTab("robops"); });
+  document.querySelectorAll("[data-ops]").forEach((b) => {
+    b.addEventListener("click", () => {
+      showOpsSection(b.dataset.ops);
+      if (b.dataset.ops === "pond") fetchHistory(); // the charts need their real size, so draw them once visible
+    });
+  });
 
   $("btn-winix-refresh").addEventListener("click", async () => {
     try {

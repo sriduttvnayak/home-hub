@@ -117,7 +117,7 @@ class TestCalendarFeedFailures(unittest.TestCase):
 
     def test_health_reports_failing_feed(self) -> None:
         self.failing = {"B"}
-        report = build_integrations_health(self.cfg, self._refresh(CalendarService(self.cfg)), {}, {}, {}, {}, {}, {})
+        report = build_integrations_health(self.cfg, self._refresh(CalendarService(self.cfg)), {}, {}, {}, {}, {}, {}, {}, {})
         cal = next(c for c in report["services"] if c["service"] == "calendar")
         self.assertEqual(cal["status"], "warn")
         self.assertIn("Bob", cal["detail"])

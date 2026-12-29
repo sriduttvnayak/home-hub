@@ -10,7 +10,9 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `weather-chart.js` | SVG hourly Temp/UV/Wind chart, weather-tinted bars, living sky-phase gradient, astronomical moon phase |
 | `around.js` | Windy.com iframe lifecycle (static by default, on-demand Play, unloaded when hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
-| `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Wyze plug controls, Pond state + inline SVG charts |
+| `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Shark vacuum card, Lennox thermostat card, Wyze plug controls, Pond state + inline SVG charts |
+| `devices.js` | Ops-Center: the Home Devices / House / Pond Sensor switch, and the device list grouped by type |
+| `house3d.js` | The 3D house from `config/house.yaml` with the placed devices; loaded when first opened, draws only on a change or a drag |
 | `todo.js` | Family to-do quadrant; standalone, shared by the Today and Tasks views and the phone page `todo.html` (`/todo`) |
 | `routine.js` | Tap-to-finish routine chart on the personal page; loads the 3D pictures when first opened, emoji from `routine_service.py` until then |
 | `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step, which picks one of six shows at random; shadows, reflections and camera |

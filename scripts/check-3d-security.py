@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import List
 
 STATIC = Path(__file__).resolve().parents[1] / "hub/app/static"
-OWN_FILES = ["routine3d.js", "routine-*.js", "paper/*.js", "pictures/*.js"]
+OWN_FILES = ["house3d.js", "routine3d.js", "routine-*.js", "paper/*.js", "pictures/*.js"]
 RISKY = re.compile(
     r"\beval\s*\(|\bFunction\s*\(|\b(?:inner|outer)HTML\b|insertAdjacentHTML|document\.write"
     r"|\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?://|[\"'`]//"

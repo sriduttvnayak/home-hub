@@ -3,60 +3,22 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import ipaddress
 import json
 import logging
-import socket
 import threading
-import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import paho.mqtt.client as mqtt
 
 from .config import Settings
+from .lan_device import MQTT_PORT, LanDevice
 
 logger = logging.getLogger("hub.dyson")
 
 # MQTT product type -> the model name printed on the machine
 MODEL_NAMES = {"527": "HP04", "527K": "HP07"}
-
-MQTT_PORT = 1883
-ARP_FILES = (Path("/host/proc_net/arp"), Path("/proc/net/arp"))  # the Pi's own table first, then the container's
-SEARCH_EVERY_S = 900  # while the Dyson is unplugged, search the network at most this often
-
-
-def _read_arp() -> Dict[str, str]:
-    """IP -> MAC for devices this machine has talked to recently."""
-    for path in ARP_FILES:
-        try:
-            rows = [line.split() for line in path.read_text(encoding="utf-8").splitlines()[1:]]
-        except OSError:
-            continue
-        return {r[0]: r[3].lower() for r in rows if len(r) >= 4 and r[3] != "00:00:00:00:00:00"}
-    return {}
-
-
-def _port_open(host: str, timeout_s: float = 2.0) -> bool:
-    try:
-        with socket.create_connection((host, MQTT_PORT), timeout=timeout_s):
-            return True
-    except OSError:
-        return False
-
-
-def _find_by_mac(mac: str, near_host: str) -> Optional[str]:
-    """Look through the /24 around the last known address for the device with this MAC."""
-    try:
-        hosts = [str(ip) for ip in ipaddress.IPv4Network(f"{near_host}/24", strict=False).hosts()]
-    except ValueError:
-        return None
-    with ThreadPoolExecutor(max_workers=64) as pool:
-        listening = [h for h, is_open in zip(hosts, pool.map(_port_open, hosts)) if is_open]
-    arp = _read_arp()
-    return next((h for h in listening if arp.get(h) == mac), None)
 
 
 def _encode_dyson_password(raw_or_hashed: str) -> str:
@@ -204,56 +166,13 @@ class DysonService:
         self.cache_file = Path(settings.cache_dir) / "dyson_cache.json"
         self.cache_file.parent.mkdir(parents=True, exist_ok=True)
         self._latest: Optional[Dict[str, Any]] = self._load_cache()
-        self.location_file = self.cache_file.with_name("dyson_location.json")
-        self._host, self._mac = self._load_location()
-        self._last_search: Optional[float] = None
+        self._lan = LanDevice(
+            "Dyson", self.cache_file.with_name("dyson_location.json"), settings.dyson_host, settings.dyson_serial
+        )
 
-    def _load_location(self) -> Tuple[str, str]:
-        """Last address and MAC that worked, unless .env has since been pointed at another address or Dyson."""
-        configured = self.settings.dyson_host.strip()
-        try:
-            loc = json.loads(self.location_file.read_text(encoding="utf-8"))
-            if loc["serial"] == self.settings.dyson_serial.strip():
-                return (loc["host"] if loc["configured_host"] == configured else configured), loc["mac"]
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-        return configured, ""
-
-    def _remember_location(self, host: str) -> None:
-        mac = _read_arp().get(host) or self._mac
-        if not mac or (host, mac) == (self._host, self._mac):
-            return
-        self._host, self._mac = host, mac
-        try:
-            self.location_file.write_text(json.dumps({
-                "configured_host": self.settings.dyson_host.strip(),
-                "serial": self.settings.dyson_serial.strip(),
-                "host": host,
-                "mac": mac,
-            }), encoding="utf-8")
-        except OSError:
-            pass
-
-    def _poll_or_search(self) -> Dict[str, Any]:
-        """Poll the last known address. If the Dyson is not there, find its new one by MAC (no static IP needed)."""
-        host = self._host
-        # The router may have given the old address to another device: never send it the Dyson's credential.
-        if not self._mac or (_port_open(host) and _read_arp().get(host) in (None, self._mac)):
-            device = self._poll_sync(host)
-        else:
-            now = time.monotonic()
-            if self._last_search is not None and now - self._last_search < SEARCH_EVERY_S:
-                raise ConnectionError(f"Dyson not reachable at {host}")
-            self._last_search = now
-            found = _find_by_mac(self._mac, host)
-            if not found:
-                raise ConnectionError(f"Dyson not found on the network (last seen at {host})")
-            logger.info("Dyson is now at %s (was %s)", found, host)
-            host = found
-            device = self._poll_sync(host)
-        self._last_search = None
-        self._remember_location(host)
-        return device
+    @property
+    def mac(self) -> str:
+        return self._lan.mac
 
     def is_configured(self) -> bool:
         return bool(
@@ -362,7 +281,7 @@ class DysonService:
         if not self.is_configured():
             return self.get_cached()
         try:
-            device = await asyncio.to_thread(self._poll_or_search)
+            device = await asyncio.to_thread(self._lan.poll, self._poll_sync)
             payload = {
                 "configured": True,
                 "synced_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

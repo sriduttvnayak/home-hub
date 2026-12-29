@@ -22,11 +22,14 @@ from .calendar_service import CalendarService
 from .commute_service import CommuteService
 from .config import settings
 from .db import HubDatabase
+from .devices_service import DevicesService
 from .dyson_service import DysonService
 from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from .pi_metrics import read_pi_metrics as _read_pi_metrics
 from .sim_publisher import build_sim_payloads, generate_seed_series
 from .routine_service import RoutineService
+from .shark_service import SharkService
+from .lennox_service import LennoxService
 from .stocks_service import StocksService
 from .todo_service import TodoError, TodoService
 from .weather_service import WeatherService
@@ -78,9 +81,35 @@ calendar_service = CalendarService(settings)
 weather_service = WeatherService(settings)
 winix_service = WinixService(settings)
 dyson_service = DysonService(settings)
+shark_service = SharkService(settings)
+lennox_service = LennoxService(settings)
 stocks_service = StocksService(settings)
 commute_service = CommuteService(settings)
 wyze_service = WyzePlugService(settings)
+
+
+def _own_devices() -> Dict[str, Dict[str, Any]]:
+    """MAC -> name and status of the devices the hub already reads."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for d in winix_service.get_cached().get("devices") or []:
+        out[d.get("mac") or ""] = {"name": d.get("alias"), "group": "air", "kind": "purifier", "is_on": {"on": True, "off": False}.get(d.get("power"))}
+    dyson = dyson_service.get_cached()
+    for d in dyson.get("devices") or []:
+        temp = f"{d['temp_f']}°F" if d.get("temp_f") is not None and not dyson.get("error") else ""
+        out[dyson_service.mac] = {"name": d.get("name"), "group": "air", "kind": "purifier", "detail": temp}
+    shark = shark_service.get_cached()
+    if shark.get("vacuum"):
+        v = shark["vacuum"]
+        detail = "" if shark["error"] else f"{'Charging' if v['charging'] else v['status'].capitalize()} · {v['battery_pct']}%"
+        out[shark_service.mac] = {"name": v["name"], "group": "air", "kind": "vacuum", "detail": detail}
+    lennox = lennox_service.get_cached()
+    if lennox["thermostat"] and lennox_service.mac:
+        t = lennox["thermostat"]
+        out[lennox_service.mac] = {"name": t["name"], "group": "air", "kind": "thermostat", "online": not lennox["error"], "detail": "" if lennox["error"] else f"{t['temp_f']}°F"}
+    return out
+
+
+devices_service = DevicesService(settings, wyze_service.list_devices, _own_devices)
 todo_service = TodoService(settings, db, lambda: calendar_service.get_cached().get("people") or [])
 routine_service = RoutineService(settings, db)
 mqtt_worker = MQTTWorker(settings, db, ws_manager.broadcast)
@@ -164,6 +193,46 @@ async def _dyson_loop() -> None:
         except Exception as exc:
             logger.warning("Dyson loop error: %s", exc)
         await asyncio.sleep(settings.dyson_refresh_seconds)
+
+
+async def _shark_loop() -> None:
+    while shark_service.is_configured():
+        try:
+            data = await shark_service.refresh()
+            await ws_manager.broadcast({"type": "shark_update", "data": data})
+        except Exception as exc:
+            logger.warning("Shark loop error: %s", exc)
+        await asyncio.sleep(settings.shark_refresh_seconds)
+
+
+async def _lennox_loop() -> None:
+    while True:
+        polled = False
+        try:
+            data = lennox_service.get_cached()
+            if data["configured"] and _should_poll_cloud(bool(data["synced_at_utc"])):
+                polled = True
+                known = bool(lennox_service.mac)
+                await ws_manager.broadcast({"type": "lennox_update", "data": await lennox_service.refresh()})
+                if lennox_service.mac and not known and devices_service.is_configured():
+                    # The device list was read before Lennox answered, so add the thermostat now
+                    await ws_manager.broadcast({"type": "devices_update", "data": await devices_service.refresh()})
+        except Exception as exc:
+            logger.warning("Lennox loop error: %s", exc)
+        await asyncio.sleep(_poll_delay(polled, settings.lennox_refresh_seconds))  # also picks up a new login soon
+
+
+async def _devices_loop() -> None:
+    while devices_service.is_configured():
+        polled = True
+        try:
+            polled = _should_poll_cloud(bool(devices_service.get_cached()["synced_at_utc"]))
+            if polled:
+                data = await devices_service.refresh()
+                await ws_manager.broadcast({"type": "devices_update", "data": data})
+        except Exception as exc:
+            logger.warning("Devices loop error: %s", exc)
+        await asyncio.sleep(_poll_delay(polled, settings.devices_refresh_seconds))
 
 
 async def _plug_loop() -> None:
@@ -252,7 +321,10 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_weather_loop()),
         asyncio.create_task(_winix_loop()),
         asyncio.create_task(_dyson_loop()),
+        asyncio.create_task(_shark_loop()),
+        asyncio.create_task(_lennox_loop()),
         asyncio.create_task(_plug_loop()),
+        asyncio.create_task(_devices_loop()),
         asyncio.create_task(_stocks_loop()),
         asyncio.create_task(_commute_loop()),
         asyncio.create_task(_maintenance_loop()),
@@ -440,6 +512,21 @@ async def api_dyson_refresh() -> Dict[str, Any]:
     return data
 
 
+@app.get("/api/shark")
+async def api_shark() -> Dict[str, Any]:
+    return shark_service.get_cached()
+
+
+@app.get("/api/lennox")
+async def api_lennox() -> Dict[str, Any]:
+    return lennox_service.get_cached()
+
+
+@app.get("/api/devices")
+async def api_devices() -> Dict[str, Any]:
+    return devices_service.get_cached()
+
+
 @app.get("/api/stocks")
 async def api_stocks() -> Dict[str, Any]:
     return stocks_service.get_cached()
@@ -486,6 +573,8 @@ async def api_integrations_health() -> Dict[str, Any]:
         commute_data=commute_service.get_cached(),
         winix_data=winix_service.get_cached(),
         dyson_data=dyson_service.get_cached(),
+        shark_data=shark_service.get_cached(),
+        lennox_data=lennox_service.get_cached(),
         wyze_data=wyze_service.get_cached(),
     )
 
@@ -595,6 +684,9 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     "weather": weather_service.get_cached(),
                     "winix": winix_service.get_cached(),
                     "dyson": dyson_service.get_cached(),
+                    "shark": shark_service.get_cached(),
+                    "lennox": lennox_service.get_cached(),
+                    "devices": devices_service.get_cached(),
                     "stocks": stocks_service.get_cached(),
                     "commute": commute_service.get_cached(),
                     "plug": wyze_service.get_cached(),

@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     calendars_file: str = "/config/calendars.yaml"
     commute_file: str = "/config/commute.yaml"
     stocks_file: str = "/config/stocks.yaml"
+    house_file: str = "/config/house.yaml"
     logos_dir: str = "/config/logos"
     tomtom_api_key: str = ""       # Optional: free TomTom Routing API live traffic (2,500 req/day)
     google_maps_api_key: str = ""  # Optional: Google Maps Distance Matrix live traffic (falls back to free OSRM)
@@ -77,6 +78,7 @@ class Settings(BaseSettings):
     # Winix Smart Air Purifiers (optional — set in .env)
     winix_username: str = ""
     winix_password: str = ""
+    winix_names: str = ""               # names to show instead of the Winix app's: "Bed Room=Guest room; Hall=Entry"
     winix_max_filter_hours: int = 6480   # 9 months rated HEPA life (24h * 270d)
     winix_warn_pct: int = 20
     winix_critical_pct: int = 10
@@ -88,6 +90,19 @@ class Settings(BaseSettings):
     dyson_credential: str = ""
     dyson_product_type: str = "527"
     dyson_refresh_seconds: int = 300     # 5 min (100% local LAN MQTT)
+
+    # Shark robot vacuum over local LAN MQTT (optional, read only, no login)
+    shark_name: str = "Vacuum"
+    shark_host: str = ""
+    shark_refresh_seconds: int = 120
+
+    # Lennox iComfort thermostat over Lennox's cloud (optional, read only). Sign in with app/lennox_login.py
+    lennox_name: str = "Thermostat"
+    lennox_refresh_seconds: int = 300
+
+    # Devices on the home Wi-Fi, listed in Ops-Center (optional)
+    lan_router: str = ""                 # the router's address; the hub checks the 254 addresses around it
+    devices_refresh_seconds: int = 300
 
     # Wyze Smart Plug (optional — iPad Pro 40%–70% battery cycling via Shortcuts)
     wyze_email: str = ""

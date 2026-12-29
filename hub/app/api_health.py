@@ -31,6 +31,8 @@ def build_integrations_health(
     commute_data: Dict[str, Any],
     winix_data: Dict[str, Any],
     dyson_data: Dict[str, Any],
+    shark_data: Dict[str, Any],
+    lennox_data: Dict[str, Any],
     wyze_data: Dict[str, Any],
     now_utc: Optional[datetime] = None,
 ) -> Dict[str, Any]:
@@ -130,7 +132,25 @@ def build_integrations_health(
     else:
         _add("dyson", "ok", True, dy_sync, f"{len(dyson_data.get('devices') or [])} device(s) online (local LAN)")
 
-    # 7. Wyze Smart Plug (API key expires 365 days from generation)
+    # 7. Shark robot vacuum (local LAN MQTT, no login)
+    sh_sync = shark_data.get("synced_at_utc")
+    if not shark_data.get("configured"):
+        _add("shark", "unconfigured", None, sh_sync, "SHARK_HOST not set in .env")
+    elif shark_data.get("error"):
+        _add("shark", "warn", None, sh_sync, str(shark_data["error"]))
+    else:
+        _add("shark", "ok", None, sh_sync, "Vacuum online (local LAN)" if sh_sync else "Waiting for the first reading")
+
+    # 8. Lennox thermostat (Lennox cloud, account login)
+    lx_sync = lennox_data.get("synced_at_utc")
+    if not lennox_data.get("configured"):
+        _add("lennox", "unconfigured", False, lx_sync, "Not signed in (python -m app.lennox_login)")
+    elif lennox_data.get("error"):
+        _add("lennox", "error" if lennox_data.get("login_rejected") else "warn", True, lx_sync, str(lennox_data["error"]))
+    else:
+        _add("lennox", "ok", True, lx_sync, "Thermostat online" if lx_sync else "Waiting for the first reading")
+
+    # 9. Wyze Smart Plug (API key expires 365 days from generation)
     wz_cfg = bool(wyze_data.get("configured"))
     wz_sync = wyze_data.get("state_checked_utc") or wyze_data.get("last_action_utc")
     wz_err = wyze_data.get("error")

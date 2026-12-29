@@ -37,7 +37,7 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 
 ## Rules & Invariants
 
-- **Privacy:** Never commit `.env`, `data/`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, or `config/logos/`.
+- **Privacy:** Never commit `.env`, `data/`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/house.yaml`, or `config/logos/`.
 - **Zero CDN / Zero build step:** Keep frontend as native ES modules + plain CSS served directly by FastAPI.
 - **iPad power budget:** No infinite CSS animations, no auto-playing Windy iframe (`play=1`), unload Windy when hidden, minute-aligned clock tick.
 - **API budget:** Cloud loops pause during Night Mode (10 PM–6 AM) or with zero WebSocket clients. Commute uses on-demand refresh (15m TTL), 7d OSRM cache, and per-route `live_traffic_schedule` (manual refresh forces live with 60s cooldown).

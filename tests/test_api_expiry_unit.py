@@ -196,6 +196,8 @@ class TestAllIntegrationsHealth(unittest.TestCase):
             commute_data={"configured": True, "provider": "TomTom Live Traffic", "synced_at_utc": now_iso, "routes": [{"id": "a"}]},
             winix_data={"configured": True, "synced_at_utc": now_iso, "devices": [{"id": "w1"}]},
             dyson_data={"configured": True, "synced_at_utc": now_iso, "devices": [{"id": "d1"}]},
+            shark_data={"configured": True, "synced_at_utc": now_iso, "error": None},
+            lennox_data={"configured": True, "synced_at_utc": now_iso, "error": None},
             wyze_data={"configured": True, "key_status": "ok", "key_days_remaining": 300, "key_expires_on": "2027-10-22"},
         )
 
@@ -204,8 +206,8 @@ class TestAllIntegrationsHealth(unittest.TestCase):
         now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         report = build_integrations_health(self._cfg(), now_utc=now, **self._healthy_inputs(now_iso))
         self.assertEqual(report["overall_status"], "ok")
-        self.assertEqual(report["summary"]["total"], 7)
-        self.assertEqual(report["summary"]["ok"], 7)
+        self.assertEqual(report["summary"]["total"], 9)
+        self.assertEqual(report["summary"]["ok"], 9)
         serialized = json.dumps(report)
         for secret in ("SECRET_TOMTOM_123", "SECRET_GOOGLE_456", "SECRET_WINIX_PW", "SECRET_WYZE_KEY", "SECRET_WYZE_PW"):
             self.assertNotIn(secret, serialized)

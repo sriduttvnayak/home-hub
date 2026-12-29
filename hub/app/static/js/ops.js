@@ -242,6 +242,43 @@ function renderWinix(data) {
   });
 }
 
+/* ---------- Render Shark Robot Vacuum ---------- */
+const VACUUM_STATUS = { cleaning: "Cleaning", returning: "Returning", docked: "Docked" };
+
+function renderVacuum(data) {
+  if (!data) return;
+  const v = data.vacuum;
+  $("vacuum-card").classList.toggle("hidden", !data.configured);
+  if (!data.configured) return;
+  const offline = Boolean(data.error) || !v;
+  const pct = v ? v.battery_pct : null;
+  $("vacuum-name").textContent = v ? v.name : "Vacuum";
+  $("vacuum-dot").className = `status-dot ${offline ? "dot-muted" : "dot-ok"}`;
+  $("vacuum-status").textContent = offline ? (data.error ? "Offline" : "--") : v.charging ? "Charging" : VACUUM_STATUS[v.status] || "Online";
+  $("vacuum-status").className = `aq-pill ${offline ? "aq-unknown" : "aq-good"}`;
+  $("vacuum-battery").textContent = pct != null ? `${pct}%` : "--";
+  $("vacuum-bar").style.width = `${pct || 0}%`;
+  $("vacuum-bar").className = `filter-bar-fill ${pct != null && pct <= 10 ? "fill-danger" : pct != null && pct <= 20 ? "fill-warn" : "fill-ok"}`;
+}
+
+/* ---------- Render Lennox Thermostat ---------- */
+const THERMOSTAT_STATUS = { heating: "Heating", cooling: "Cooling", off: "Idle" };
+
+function renderThermostat(data) {
+  if (!data) return;
+  $("thermostat-card").classList.toggle("hidden", !data.configured);
+  if (!data.configured) return;
+  const t = data.thermostat, offline = Boolean(data.error) || !t;
+  $("thermostat-name").textContent = t ? t.name : "Thermostat";
+  $("thermostat-dot").className = `status-dot ${offline ? "dot-muted" : "dot-ok"}`;
+  $("thermostat-status").textContent = data.login_rejected ? "Sign in again" : offline ? (data.error ? "Offline" : "--") : THERMOSTAT_STATUS[t.operation] || "Online";
+  $("thermostat-status").className = `aq-pill ${offline ? "aq-unknown" : "aq-good"}`;
+  if (!t) return;
+  const targets = [t.heat_to_f != null && `Heat to ${t.heat_to_f}°`, t.cool_to_f != null && `Cool to ${t.cool_to_f}°`].filter(Boolean);
+  $("thermostat-target").textContent = targets.join(" · ") || (t.mode === "off" ? "System off" : "");
+  $("thermostat-reading").textContent = [`${t.temp_f}°F`, t.humidity_pct != null && `${t.humidity_pct}%`].filter(Boolean).join(" · ");
+}
+
 /* ---------- Render Wyze Smart Plug (iPad 40–70% Cycle) ---------- */
 function renderPlug(data) {
   if (!data) return;
@@ -456,6 +493,6 @@ function renderAllCharts(points) {
 }
 
 export {
-  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix,
+  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix, renderVacuum, renderThermostat,
   renderPlug, renderPondState, renderSvgChart, renderAllCharts,
 };

@@ -2,6 +2,7 @@
 config/calendars.yaml
 config/commute.yaml
 config/stocks.yaml
+config/house.yaml
 config/logos/
 data/
 __pycache__/

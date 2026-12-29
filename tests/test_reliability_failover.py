@@ -16,6 +16,7 @@ if str(HUB_DIR) not in sys.path:
 from app.api_health import _age_seconds
 from app.commute_service import CommuteService
 from app.config import Settings
+from app.devices_service import DevicesService, is_private_mac, load_house, norm_mac
 from app.dyson_service import DysonService
 from app.weather_service import WeatherService
 from app.winix_service import WinixService
@@ -54,8 +55,8 @@ class TestReliabilityAndFailover(unittest.TestCase):
             return {"brand": "dyson"}
 
         with tempfile.TemporaryDirectory() as td, \
-                patch("app.dyson_service._read_arp", lambda: dict(arp)), \
-                patch("app.dyson_service._port_open", lambda h, timeout_s=2.0: h in listening), \
+                patch("app.lan_device._read_arp", lambda: dict(arp)), \
+                patch("app.lan_device._port_open", lambda h, timeout_s=2.0: h in listening), \
                 patch.object(DysonService, "_poll_sync", poll):
             cfg = Settings(cache_dir=td, dyson_host=old, dyson_serial="S1", dyson_credential="x")
             svc = DysonService(cfg)
@@ -67,14 +68,14 @@ class TestReliabilityAndFailover(unittest.TestCase):
             polled.clear()
             self.assertIsNone(asyncio.run(svc.refresh())["error"])
             self.assertEqual(polled, [new])
-            self.assertEqual(DysonService(cfg)._host, new, "new address survives a restart")
+            self.assertEqual(DysonService(cfg)._lan.host, new, "new address survives a restart")
             moved_env = Settings(cache_dir=td, dyson_host="192.168.1.9", dyson_serial="S1", dyson_credential="x")
-            self.assertEqual(DysonService(moved_env)._host, "192.168.1.9", "an edited .env wins")
+            self.assertEqual(DysonService(moved_env)._lan.host, "192.168.1.9", "an edited .env wins")
 
             # Unplugged: one search, then no more until SEARCH_EVERY_S has passed
             listening.discard(new)
             polled.clear()
-            with patch("app.dyson_service._find_by_mac", return_value=None) as find:
+            with patch("app.lan_device._find_by_mac", return_value=None) as find:
                 for _ in range(3):
                     self.assertIn("Dyson", asyncio.run(svc.refresh())["error"])
                 self.assertEqual(find.call_count, 1)
@@ -83,6 +84,55 @@ class TestReliabilityAndFailover(unittest.TestCase):
             # Back at the same address: works at once, without waiting for the next search
             listening.add(new)
             self.assertIsNone(asyncio.run(svc.refresh())["error"])
+
+    def test_winix_names_from_env_replace_the_app_names(self) -> None:
+        found = [{"device_id": "1", "alias": "Bed Room"}, {"device_id": "2", "alias": "Dining Room"}]
+        with tempfile.TemporaryDirectory() as td, \
+                patch("app.winix_service._discover_winix_devices_sync", return_value=found):
+            svc = WinixService(Settings(cache_dir=td, winix_names="bed room = Guest b/r; junk; Hall="))
+            stubs = asyncio.run(svc._get_device_stubs(False))
+        self.assertEqual([s["alias"] for s in stubs], ["Guest b/r", "Dining Room"])
+
+    def test_device_list_names_groups_and_offline(self) -> None:
+        plug, phone, tuya, lamp = "2c:aa:8e:00:00:01", "f6:98:2f:00:00:01", "84:e3:42:00:00:01", "2c:aa:8e:00:00:02"
+        self.assertEqual(norm_mac("2CAA8E000001"), plug)
+        self.assertEqual(norm_mac("bad"), "")
+        self.assertTrue(is_private_mac(phone) and not is_private_mac(plug))
+
+        known = {plug: {"name": "Office Lamp", "group": "plugs", "is_on": True}, lamp: {"name": "Old lamp", "group": "plugs"}}
+        here = {plug: "192.168.1.2", phone: "192.168.1.3", tuya: "192.168.1.4"}
+        with tempfile.TemporaryDirectory() as td:
+            house = Path(td) / "house.yaml"
+            house.write_text("rooms:\n  - {id: hall, rect: [0, 0, 5, 9], furniture: [{item: desk, at: [1, 1]}, {item: rug}]}\n  - {id: bad, rect: [0]}\ndoors:\n  - [0, 1, 0, 3]\n  - oops\nwindows:\n  - [0, 5, 0, 7]\n  - [1]\nglass_doors:\n  - [5, 2, 5, 8]\n"
+                             f"devices:\n  - {{mac: '{tuya}', name: Heater, group: other, room: hall, at: [1, 2], turn: 90}}\n"
+                             f"  - {{mac: '{plug}', room: attic}}\n  - {{mac: nonsense}}\n", encoding="utf-8")
+            svc = DevicesService(Settings(cache_dir=td, lan_router="192.168.1.1", house_file=str(house)), None, None)
+            svc._latest["devices"] = svc._merge(here, known, 1000.0)
+            shown = svc.get_cached()
+            self.assertEqual(([r["id"] for r in shown["house"]["rooms"]], shown["house"]["doors"]), (["hall"], [[0, 1, 0, 3]]))
+            self.assertEqual(shown["house"]["windows"], [[0, 5, 0, 7]])
+            self.assertEqual(shown["house"]["glass_doors"], [[5, 2, 5, 8]])
+            self.assertEqual(shown["house"]["rooms"][0]["furniture"], [{"item": "desk", "at": [1, 1], "turn": 0}])
+            by_mac = {d["mac"]: d for d in shown["devices"]}
+            self.assertEqual((by_mac[tuya]["room"], by_mac[tuya]["at"], by_mac[tuya]["turn"], by_mac[plug]["room"]), ("hall", [1, 2], 90, None))
+            self.assertEqual((by_mac[plug]["name"], by_mac[plug]["is_on"], by_mac[plug]["online"]), ("Office Lamp", True, True))
+            self.assertEqual((by_mac[phone]["group"], by_mac[phone]["named"]), ("phones", False))
+            self.assertEqual((by_mac[tuya]["name"], by_mac[tuya]["group"]), ("Heater", "other"))
+            self.assertEqual((by_mac[lamp]["online"], by_mac[lamp]["last_seen_utc"]), (False, None), "on the account, not on the Wi-Fi")
+
+            cloud = svc._merge(here, {lamp: {"name": "Thermostat", "group": "air", "online": True, "detail": "68°F"}}, 1000.0)
+            self.assertIn((lamp, True, "68°F"), [(d["mac"], d["online"], d["detail"]) for d in cloud])
+
+            # One missed check changes nothing; after two, the plug is offline and the unnamed phone is dropped
+            self.assertTrue(all(d["online"] for d in svc._merge({}, {}, 1300.0)))
+            later = {d["mac"]: d for d in svc._merge({}, {}, 1600.0)}
+            self.assertEqual((later[plug]["online"], later[plug]["is_on"], later[plug]["name"]), (False, None, "Office Lamp"))
+            self.assertNotIn(phone, later)
+            self.assertEqual(svc._merge({}, {}, 1000.0 + 15 * 86400), [], "forgotten after two weeks")
+            house.write_text(f"devices:\n  - {{mac: '{tuya}', hidden: true}}\n", encoding="utf-8")
+            self.assertEqual({d["mac"] for d in svc.get_cached()["devices"]}, set(by_mac) - {tuya})
+            house.write_text("rooms: [", encoding="utf-8")
+            self.assertEqual(load_house(str(house)), {"rooms": [], "doors": [], "windows": [], "glass_doors": [], "devices": {}}, "a typo must not break the list")
 
     def test_age_seconds_clamps_future_and_handles_invalid(self) -> None:
         now = datetime(2026, 12, 26, 20, 0, tzinfo=timezone.utc)

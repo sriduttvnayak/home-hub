@@ -23,6 +23,7 @@ rsync -avz --delete \
   --exclude 'config/calendars.yaml' \
   --exclude 'config/commute.yaml' \
   --exclude 'config/stocks.yaml' \
+  --exclude 'config/house.yaml' \
   --exclude 'config/logos/' \
   --exclude 'data/' \
   --exclude '.venv/' \

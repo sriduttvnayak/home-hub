@@ -39,6 +39,7 @@ class TestSystemAndE2E(unittest.TestCase):
             "/static/js/around.js",
             "/static/js/family.js",
             "/static/js/ops.js",
+            "/static/js/devices.js",
         }
         for path in sorted(all_assets):
             r = client.get(path)
@@ -63,7 +64,7 @@ class TestSystemAndE2E(unittest.TestCase):
         data = msg["data"]
         for key in (
             "calendar", "weather", "winix",
-            "dyson", "stocks", "commute", "plug", "pond",
+            "dyson", "shark", "lennox", "devices", "stocks", "commute", "plug", "pond",
             "todos", "routine",
         ):
             self.assertIn(key, data, f"Missing key in WS snapshot data: {key}")
@@ -73,9 +74,9 @@ class TestSystemAndE2E(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertIn(data["overall_status"], ("ok", "warn", "error"))
-        self.assertEqual(data["summary"]["total"], 7)
+        self.assertEqual(data["summary"]["total"], 9)
         names = {s["service"] for s in data["services"]}
-        self.assertEqual(names, {"weather", "calendar", "stocks", "commute", "winix", "dyson", "wyze"})
+        self.assertEqual(names, {"weather", "calendar", "stocks", "commute", "winix", "dyson", "shark", "lennox", "wyze"})
         # Ensure JSON is strictly serializable and contains no raw key fields
         blob = json.dumps(data)
         self.assertNotIn("wyze_password", blob)

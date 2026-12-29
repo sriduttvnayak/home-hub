@@ -1,0 +1,29 @@
+# Copy to config/house.yaml (gitignored) for the 3D house in Ops-Center and for naming the devices on your Wi-Fi.
+# Changes show after a page reload; the hub does not need a restart. Leave out `rooms` to only name devices.
+
+# Rooms in feet, seen from above: [left, top, width, depth]. Shared edges become one wall.
+# kind (optional, picks the floor and furniture): bedroom, office, bath, living, dining, kitchen, garage, hall, closet
+# open: true draws no walls of its own
+# furniture (optional, instead of what `kind` brings): item is desk, bed, twin-bed, sofa-set or fireplace-console, at is its middle in feet from the room's
+# top left corner, turn is in degrees, e.g. furniture: [{item: desk, at: [6, 2]}, {item: twin-bed, at: [10, 5], turn: 180}]
+rooms:
+  - {id: bedroom, name: Bedroom, kind: bedroom, rect: [0, 0, 12, 11]}
+  - {id: living, name: Living Room, kind: living, rect: [12, 0, 16, 11]}
+
+# Gaps in the walls: [left, top, right, bottom], along one wall
+doors:
+  - [12, 4, 12, 7]
+
+# Windows, written the same way
+windows:
+  - [3, 0, 8, 0]
+
+# Sliding glass doors, written the same way
+glass_doors:
+  - [17, 0, 23, 0]
+
+# Every MAC is listed in Ops-Center. name, group, room and at are all optional; hidden: true leaves it out.
+# group: network, plugs, cameras, speakers, air, phones or other;  at: feet from the room's top left corner
+# turn: degrees, for a camera: 0 looks toward the bottom of the plan, 90 left, 180 up, 270 right
+devices:
+  - {mac: "aa:bb:cc:00:11:22", name: Bedside lamp, group: plugs, room: bedroom, at: [2, 9]}
