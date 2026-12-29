@@ -81,7 +81,8 @@ class TestWinixUnit(unittest.TestCase):
         try:
             from app.winix_service import _winix_decrypt, _winix_encrypt
             payload = {"hello": "winix", "n": 42}
-            self.assertEqual(_winix_decrypt(_winix_encrypt(payload)), payload)
+            with patch("app.winix_service.read_private_key", return_value="ab" * 32):  # the real key is not in git
+                self.assertEqual(_winix_decrypt(_winix_encrypt(payload)), payload)
         except ImportError:
             self.skipTest("pycryptodome not installed")
 
@@ -111,6 +112,9 @@ class TestLennoxUnit(unittest.TestCase):
 
     def setUp(self) -> None:
         self.queue, self.calls, self.valid, self.login_status = [], [], "", 200
+        key = patch("app.lennox_service.read_private_key", return_value="made-up")  # the real one is not in git
+        key.start()
+        self.addCleanup(key.stop)
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
         step = request.url.path.rsplit("/", 1)[-1]

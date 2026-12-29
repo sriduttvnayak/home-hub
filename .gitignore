@@ -9,3 +9,9 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+hub/app/private_keys/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks

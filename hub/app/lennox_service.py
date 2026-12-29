@@ -1,7 +1,7 @@
 """Reads a Lennox iComfort thermostat through Lennox's cloud. Read only: it never changes a setting.
 
 Lennox has no public API. These are the calls of Lennox's own app, as worked out by
-https://github.com/PeteRager/lennoxs30api, with its app certificate (the same for everyone) in lennox_app_cert.txt.
+https://github.com/PeteRager/lennoxs30api, with its app certificate (the same for everyone) in private_keys/, not in git.
 The M30 has no local connection. Sign in once with `python -m app.lennox_login` in the hub container.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .config import Settings
+from .private_keys import read_private_key
 from .safe_errors import safe_error
 
 logger = logging.getLogger("hub.lennox")
@@ -97,7 +98,7 @@ class LennoxCloud:
         self.mac = ""
 
     async def _login(self, http: httpx.AsyncClient) -> None:
-        cert = (Path(__file__).parent / "lennox_app_cert.txt").read_text(encoding="utf-8").strip()
+        cert = read_private_key("lennox_app_cert.txt")
         for _ in range(3):  # Lennox's own app retries this step too
             r = await http.post(AUTHENTICATE_URL, content=cert, headers=APP_HEADERS)
             if r.status_code == 200:

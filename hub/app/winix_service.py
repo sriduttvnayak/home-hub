@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from .config import Settings
+from .private_keys import read_private_key
 from .safe_errors import safe_error
 
 logger = logging.getLogger("hub.winix")
@@ -86,7 +87,6 @@ WINIX_MOBILE_HEADERS = {
     "Accept": "application/octet-stream",
     "User-Agent": "Dart/3.11 (dart:io)",
 }
-WINIX_AES_KEY = bytes(32)  # the real key was removed from history
 WINIX_AES_IV = bytes.fromhex("dfd55f316e72e97b905f8739005c99a7")
 WINIX_COGNITO_CLIENT_ID = "5rjk59c5tt7k9g8gpj0vd2qfg9"
 WINIX_COGNITO_USER_POOL_ID = "us-east-1_Ofd50EosD"
@@ -104,7 +104,7 @@ def _winix_encrypt(payload: Dict[str, Any]) -> bytes:
     from Crypto.Cipher import AES
     from Crypto.Util.Padding import pad
 
-    cipher = AES.new(WINIX_AES_KEY, AES.MODE_CBC, WINIX_AES_IV)
+    cipher = AES.new(bytes.fromhex(read_private_key("winix_aes_key.txt")), AES.MODE_CBC, WINIX_AES_IV)
     return cipher.encrypt(pad(json.dumps(payload).encode("utf-8"), AES.block_size))
 
 
@@ -112,7 +112,7 @@ def _winix_decrypt(ciphertext: bytes) -> Dict[str, Any]:
     from Crypto.Cipher import AES
     from Crypto.Util.Padding import unpad
 
-    cipher = AES.new(WINIX_AES_KEY, AES.MODE_CBC, WINIX_AES_IV)
+    cipher = AES.new(bytes.fromhex(read_private_key("winix_aes_key.txt")), AES.MODE_CBC, WINIX_AES_IV)
     raw = unpad(cipher.decrypt(ciphertext), AES.block_size).decode("utf-8")
     return json.loads(raw)
 

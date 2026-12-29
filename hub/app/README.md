@@ -11,6 +11,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 | `pi_metrics.py` | Zero-dep Pi 5 `/proc` + `/sys` host metrics (temp, load, RAM, disk, fan RPM, Wi-Fi, undervoltage) |
 | `api_health.py` | Secret-free health & key-expiry aggregator exposed at `GET /api/integrations/health` |
 | `safe_errors.py` | Strips URLs from upstream errors; use `safe_error(exc)` for anything logged or returned by the API |
+| `private_keys.py` | Reads the Lennox certificate and Winix key from `private_keys/` (gitignored; the deploy copies it to the Pi) |
 | `db.py` | SQLite (WAL mode) telemetry & health store + nightly gzipped backup |
 | `mqtt_worker.py` | Eclipse Mosquitto subscriber for `pond/telemetry` and `pond/health` |
 | `sim_publisher.py` | Deterministic `SIM` payloads for testing without hardware |
