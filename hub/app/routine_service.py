@@ -29,6 +29,7 @@ ROUTINES = (
         ("m-shoes", "Put on shoes", "👟"),
     )),
     ("bedtime", "🌙 Bedtime", (
+        ("b-dinner", "Eat dinner", "🍝"),
         ("b-toys", "Tidy toys", "🧸"),
         ("b-bath", "Bath time", "🛁"),
         ("b-pajamas", "Put on pajamas", "👚🌙"),

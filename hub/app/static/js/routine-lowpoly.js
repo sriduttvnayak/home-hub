@@ -6,6 +6,7 @@ import teeth from "./pictures/teeth.js";
 import combHair from "./pictures/hair.js";
 import dress from "./pictures/dressed.js";
 import breakfast from "./pictures/breakfast.js";
+import dinner from "./pictures/dinner.js";
 import milk from "./pictures/milk.js";
 import sunscreen from "./pictures/sunscreen.js";
 import shoes from "./pictures/shoes.js";
@@ -15,7 +16,7 @@ import pajamas from "./pictures/pajamas.js";
 import story from "./pictures/story.js";
 
 /** By step id without its routine prefix, so "m-teeth" and "b-teeth" share one model; a full id gives one step its own. */
-const CLAY = { potty, teeth, hair: combHair, dressed: dress, breakfast, milk, sunscreen, shoes, toys, bath, pajamas, story,
+const CLAY = { potty, teeth, hair: combHair, dressed: dress, breakfast, dinner, milk, sunscreen, shoes, toys, bath, pajamas, story,
   "b-milk": () => milk("#26262e", [-0.2]), // a black and white cow; the white rim keeps the eye visible on its patch
 };
 
