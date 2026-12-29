@@ -258,7 +258,7 @@ html, body {
 .thermostat-humidity svg { display: block; width: 32px; height: 40px; margin: -2px 0; }
 .thermostat-humidity .drop-empty { fill: #c5e5fb; }
 .thermostat-humidity .drop-water { fill: #1897e7; }
-.thermostat-humidity text { fill: #fff; stroke: #0b5c94; stroke-width: 2px; paint-order: stroke; font-size: 12px; font-weight: 800; text-anchor: middle; }
+.thermostat-humidity text { fill: #000; font-size: 12px; font-weight: 800; text-anchor: middle; }
 .thermostat-humidity text.is-full { font-size: 10px; }
 .thermostat-humidity tspan { font-size: 8px; }
 
