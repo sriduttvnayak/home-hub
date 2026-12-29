@@ -183,19 +183,54 @@ function renderWinix(data) {
 }
 
 /* ---------- Render Lennox Thermostat ---------- */
-const THERMOSTAT_STATUS = { heating: "Heating", cooling: "Cooling", off: "Idle" };
+const DIAL = { low: 50, high: 90, start: -135, sweep: 270, r: 17 }; // °F at the ends of the arc; degrees from the top
+
+function dialPoint(tempF, r = DIAL.r) {
+  const share = Math.min(1, Math.max(0, (tempF - DIAL.low) / (DIAL.high - DIAL.low)));
+  const a = ((DIAL.start + share * DIAL.sweep) * Math.PI) / 180;
+  return { share, at: `${(20 + r * Math.sin(a)).toFixed(1)} ${(20 - r * Math.cos(a)).toFixed(1)}` };
+}
+
+function dialArc(tempF) {
+  const to = dialPoint(tempF);
+  return `M${dialPoint(DIAL.low).at}A${DIAL.r} ${DIAL.r} 0 ${to.share * DIAL.sweep > 180 ? 1 : 0} 1 ${to.at}`;
+}
+
+/** The room's temperature as an arc with a mark at each set temperature; a flame or snowflake shows while the system runs. */
+function buildDialSvg(t, offline) {
+  const temp = t ? t.temp_f : null, running = !offline && t && t.operation;
+  const marks = offline ? [] : [t.heat_to_f, t.cool_to_f].filter((f) => f != null);
+  const icon = running === "heating" ? '<path class="dial-icon" d="M20 29.5c2.6 2.4 3.6 3.8 3.6 5.4a3.6 3.6 0 0 1-7.2 0c0-1.3.7-2.2 1.6-3 .3.8.8 1.1 1.2 1.1.5-1 .7-2 .8-3.5z"/>'
+    : running === "cooling" ? '<path class="dial-icon is-line" d="M20 30v8M16.5 32l7 4M23.5 32l-7 4"/>' : "";
+  return `<svg viewBox="0 0 40 40" class="${offline ? "is-offline" : running === "heating" ? "is-heating" : running === "cooling" ? "is-cooling" : ""}" aria-hidden="true">
+    <path class="dial-track" d="${dialArc(DIAL.high)}"/>
+    ${temp != null ? `<path class="dial-level" d="${dialArc(temp)}"/>` : ""}
+    ${marks.map((f) => `<path class="dial-mark" d="M${dialPoint(f, 13.5).at}L${dialPoint(f, 19.5).at}"/>`).join("")}
+    <text x="21" y="24.5">${temp != null ? `${Math.round(temp)}°` : "--"}</text>${icon}
+  </svg>`;
+}
+
+function thermostatText(data) {
+  const t = data.thermostat;
+  if (data.login_rejected) return "Sign in again";
+  if (data.error) return "Offline";
+  if (!t) return "--";
+  if (t.operation === "heating" && t.heat_to_f != null) return `Heating to ${t.heat_to_f}°`;
+  if (t.operation === "cooling" && t.cool_to_f != null) return `Cooling to ${t.cool_to_f}°`;
+  if (t.mode === "off") return "Turned off";
+  const set = [t.heat_to_f, t.cool_to_f].filter((f) => f != null);
+  return set.length ? `Set to ${set.join("–")}°` : "Online";
+}
 
 function renderThermostat(data) {
   if (!data) return;
   $("thermostat-card").classList.toggle("hidden", !data.configured);
   if (!data.configured) return;
-  const t = data.thermostat, offline = Boolean(data.error) || !t;
-  $("thermostat-card").title = t ? t.name : "Thermostat";
-  $("thermostat-dot").className = `status-dot ${offline ? "dot-muted" : "dot-ok"}`;
-  const status = data.login_rejected ? "Sign in again" : offline ? (data.error ? "Offline" : "--") : THERMOSTAT_STATUS[t.operation] || "Online";
-  const target = offline ? "" : [t.heat_to_f, t.cool_to_f].filter((f) => f != null).join("–"); // short, to fit beside the Pi's health
-  $("thermostat-status").textContent = [status, target ? `${target}°` : !offline && t.mode === "off" && "System off"].filter(Boolean).join(" · ");
-  $("thermostat-reading").textContent = t ? [`${t.temp_f}°F`, t.humidity_pct != null && `${t.humidity_pct}%`].filter(Boolean).join(" · ") : "--";
+  const t = data.thermostat, offline = Boolean(data.error || data.login_rejected) || !t, text = thermostatText(data);
+  $("thermostat-card").title = `${t ? t.name : "Thermostat"}${t && t.temp_f != null ? ` · ${t.temp_f}°F inside` : ""} · ${text}`;
+  $("thermostat-dial").innerHTML = buildDialSvg(t, offline);
+  $("thermostat-status").textContent = text;
+  $("thermostat-humidity").textContent = !offline && t.humidity_pct != null ? `${t.humidity_pct}% humidity` : "";
 }
 
 /* ---------- Render Wyze Smart Plug (iPad 40–70% Cycle) ---------- */
@@ -412,6 +447,6 @@ function renderAllCharts(points) {
 }
 
 export {
-  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix, renderThermostat,
+  buildFanMeterHtml, buildPlasmaHtml, renderDyson, renderWinix, thermostatText, buildDialSvg, renderThermostat,
   renderPlug, renderPondState, renderSvgChart, renderAllCharts,
 };

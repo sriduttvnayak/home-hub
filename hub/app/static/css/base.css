@@ -244,6 +244,27 @@ html, body {
   border-radius: 12px;
 }
 
+/* Thermostat dial */
+.thermostat-dial {
+  width: 40px;
+  height: 40px;
+  margin: -2px 0;
+  flex-shrink: 0;
+}
+.thermostat-dial path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+.thermostat-dial .dial-track { stroke: var(--surface-2); }
+.thermostat-dial .dial-level { stroke: var(--ok); }
+.thermostat-dial .dial-mark { stroke: var(--text); stroke-width: 2; }
+.thermostat-dial .dial-icon { fill: currentColor; }
+.thermostat-dial .dial-icon.is-line { stroke: currentColor; stroke-width: 1.5; }
+.thermostat-dial text { fill: var(--text); font-size: 12px; font-weight: 700; text-anchor: middle; }
+.thermostat-dial .is-heating { color: #fb923c; }
+.thermostat-dial .is-cooling { color: #38bdf8; }
+.thermostat-dial .is-heating .dial-level,
+.thermostat-dial .is-cooling .dial-level { stroke: currentColor; }
+.thermostat-dial .is-offline .dial-level { stroke: var(--text-dim); }
+.thermostat-dial .is-offline text { fill: var(--text-dim); }
+
 .hub-chip-wrap {
   position: relative;
   display: inline-flex;
@@ -316,17 +337,20 @@ html, body {
 }
 
 @media (max-width: 1400px) {
-  .topbar .tab-btn { padding: 0 14px; }
+  .topbar { gap: 8px; }
+  .topbar .tab-btn { padding: 0 12px; }
+  .topbar-left { gap: 10px; }
+  .topbar-right { gap: 6px; }
+  .weather-pill { padding: 6px 8px; }
+  .weather-hourly-strip { gap: 6px; }
+  .hub-health-card { gap: 6px; padding: 6px 8px; }
+  .hub-health-metrics { gap: 3px; }
 }
 
 @media (max-width: 1250px) {
-  .topbar .tab-btn { padding: 0 10px; }
-  .topbar-left { gap: 12px; }
-  .topbar-right { gap: 6px; }
+  .topbar .tab-btn { padding: 0 8px; font-size: 14px; }
   .clock-time { font-size: 24px; }
-  .weather-pill { padding: 6px 8px; }
-  .hub-health-card { gap: 6px; padding: 6px 8px; }
-  .hub-health-metrics { gap: 3px; }
+  .hub-chip-wrap { width: 28px; height: 28px; }
   .hourly-slot:nth-child(1),
   .hourly-slot:nth-child(4) { display: none; } /* +1h and +8h */
 }

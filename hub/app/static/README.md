@@ -10,7 +10,7 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `weather-chart.js` | SVG hourly Temp/UV/Wind chart, weather-tinted bars, living sky-phase gradient, astronomical moon phase |
 | `around.js` | Windy.com iframe lifecycle (static by default, on-demand Play, unloaded when hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
-| `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Lennox thermostat in the top bar, Wyze plug controls, Pond state + inline SVG charts |
+| `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Lennox thermostat dial in the top bar, Wyze plug controls, Pond state + inline SVG charts |
 | `devices.js` | Ops-Center: the Home Devices / House / Pond Sensor switch, and the device list grouped by type |
 | `house3d.js` | The 3D house from `config/house.yaml` with the placed devices: walls, light, camera. Loaded when first opened; after a change or a drag it averages 72 pictures (about a second) for soft shadows, then stops drawing |
 | `house-shapes.js`, `house-furniture.js` | Its surfaces and rounded shapes; its furniture and device models |
