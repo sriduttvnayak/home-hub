@@ -206,7 +206,7 @@ function buildHumidityDrop(pct) {
   return `<svg viewBox="0 0 32 40" role="img" aria-label="Humidity ${pct}%">
     <clipPath id="humidity-level"><path d="M0 ${y}q8 2.5 16 0t16 0V40H0z"/></clipPath>
     <path class="drop-empty" d="${drop}"/><path class="drop-water" d="${drop}" clip-path="url(#humidity-level)"/>
-    <text x="16" y="29"${pct >= 100 ? ' class="is-full"' : ""}>${pct}<tspan>%</tspan></text>
+    <text x="16" y="29"${pct >= 100 ? ' class="is-full"' : ""}>${pct}<tspan dy="-4">%</tspan></text>
   </svg>`;
 }
 

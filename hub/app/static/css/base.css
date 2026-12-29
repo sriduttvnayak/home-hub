@@ -260,7 +260,7 @@ html, body {
 .thermostat-humidity .drop-water { fill: #1897e7; }
 .thermostat-humidity text { fill: #000; font-size: 12px; font-weight: 800; text-anchor: middle; }
 .thermostat-humidity text.is-full { font-size: 10px; }
-.thermostat-humidity tspan { font-size: 8px; }
+.thermostat-humidity tspan { font-size: 6px; }
 
 .hub-chip-wrap {
   position: relative;
