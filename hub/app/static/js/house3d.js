@@ -1,37 +1,16 @@
-/* The 3D house in Ops-Center: rooms seen from above with the walls cut low, and the devices standing in them.
-   Draws only when something changed or a finger turns the house, so it costs no power while it is just shown. */
-import { THREE, group } from "./routine-basics.js";
+/* The 3D house in Ops-Center: rooms seen from above, tall walls behind and low walls in front, with the devices standing in them.
+   Draws only when something changed or a finger turns the house. Then it averages many pictures, each lit from another
+   direction, for about a second, which gives the soft shadows; after that it costs no power. */
+import { THREE, group, dropSurfaces, picture, box, tube, slab, framed, curtain, placed, join } from "./house-shapes.js";
+import { ITEMS, BUILT_IN, furniture, deviceModel } from "./house-furniture.js";
+import { createPet } from "./house-pet.js";
 
-const WALL_H = 3.2, WALL_W = 0.35; // feet, like every size here
-const FLOORS = {
-  bedroom: "#b98d62", office: "#b98d62", living: "#c39a6b", dining: "#c39a6b", kitchen: "#c39a6b", hall: "#b58a5f",
-  bath: "#9fb9c9", garage: "#7d838f", closet: "#8d7257",
-};
-const LOOK = {
-  network: "#f4f6fb", speakers: "#8b93a7", plugs: "#ffffff", cameras: "#2b3245", purifier: "#dfe6f2",
-  vacuum: "#39415a", thermostat: "#ffffff", air: "#dfe6f2", phones: "#4f7cff", other: "#a78bfa",
-};
-
-const SILL_H = 1.2; // windows start here and reach the top of the cut walls
-const TRACK_H = 0.15; // a sliding glass door is glass from its floor track up
-const GLASS = new THREE.MeshStandardMaterial({ color: "#8fd3ff", emissive: "#4fa8e8", emissiveIntensity: 0.45, transparent: true, opacity: 0.55, roughness: 0.2 });
-
-const materials = new Map();
-function paint(color, glow = 0) {
-  const key = `${color}${glow}`;
-  if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.8, emissive: color, emissiveIntensity: glow }));
-  return materials.get(key);
-}
-
-function solid(geometry, color, x, y, z, glow) {
-  const mesh = new THREE.Mesh(geometry, paint(color, glow));
-  mesh.position.set(x, y, z);
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
-}
-/** A box standing on height `y`, centered on x and z. */
-const box = (w, h, d, color, x, z, y = 0) => solid(new THREE.BoxGeometry(w, h, d), color, x, y + h / 2, z);
-const tube = (r, h, color, x, z, y = 0, glow = 0) => solid(new THREE.CylinderGeometry(r, r, h, 28), color, x, y + h / 2, z, glow);
+const LOW = 3.2, TALL = 7.4, WALL_W = 0.42; // feet, like every size here
+const FLOORS = { bath: "bluetile", kitchen: "cream", garage: "concrete" }; // everything else has planks
+const SHARP = 32; // from this many on, the averaged picture alone is shown
+const LABEL = { vacuum: 3.4, thermostat: 5.2 }; // how high a name floats: these two share a wall
+const PASSES = 72; // pictures averaged into the finished one
+const SUN = 1.75, SKY = 2.5; // light from the side and from all around
 
 /** Wall pieces as [left, top, right, bottom]: shared edges only once, with the doors cut out. */
 function wallPieces(rooms, doors) {
@@ -68,66 +47,21 @@ function wallPieces(rooms, doors) {
   return out;
 }
 
-/** Single pieces that house.yaml can place itself, centered, with their back toward the top of the plan. */
-const ITEMS = {
-  desk: () => [box(5.4, 0.2, 2.3, "#8a6a4a", 0, 0, 2.3), box(0.2, 2.3, 2.1, "#5e452e", -2.5, 0), box(0.2, 2.3, 2.1, "#5e452e", 2.5, 0),
-    box(2.4, 1.4, 0.15, "#10131c", 0, -0.5, 2.9), box(0.5, 0.4, 0.4, "#2c3446", 0, -0.5, 2.5), box(1.5, 0.05, 0.5, "#e9eef4", 0, 0.5, 2.5),
-    tube(0.8, 0.15, "#2c3446", 0, 2.6), tube(0.15, 1.4, "#2c3446", 0, 2.6), box(1.6, 0.3, 1.6, "#56638c", 0, 2.6, 1.4), box(1.6, 1.8, 0.25, "#56638c", 0, 3.3, 1.7)],
-  "sofa-set": () => [box(9, 0.06, 7, "#56638c", 0, 0), box(6.6, 1.3, 2.8, "#8e9bb8", 0, 3.8), box(6.6, 1.3, 0.8, "#7b88a6", 0, 4.8, 1.3),
-    box(3.4, 1.2, 1.8, "#6f5238", 0, 0.2)],
-  "fireplace-console": () => [box(3.6, 2.2, 1.5, "#8a6a4a", -3.7, 0), box(3.6, 2.2, 1.5, "#8a6a4a", 3.7, 0), box(3.8, 3, 1.4, "#d9d4ca", 0, 0),
-    box(11.2, 0.15, 1.7, "#5e452e", 0, 0, 3), box(2.6, 1.7, 0.1, "#10131c", 0, 0.72, 0.4),
-    ...[[-0.7, 0.7], [0, 1.1], [0.7, 0.8]].map(([x, h]) => tube(0.22, h, "#ff9a3c", x, 0.85, 0.5, 1.2))],
-  bed: () => [box(5.2, 1.3, 6.6, "#8a6a4a", 0, 0), box(5, 0.6, 6.2, "#f3f0ea", 0, 0.1, 1.3), box(5.05, 0.25, 4, "#7f9fd8", 0, 1.2, 1.75),
-    box(1.9, 0.4, 1.2, "#ffffff", -1.2, -2.2, 1.9), box(1.9, 0.4, 1.2, "#ffffff", 1.2, -2.2, 1.9), box(5.4, 3, 0.3, "#6f5238", 0, -3.4)],
-  "twin-bed": () => [box(3.4, 1.3, 6.5, "#8a6a4a", 0, 0), box(3.2, 0.6, 6.2, "#f3f0ea", 0, 0.1, 1.3), box(3.25, 0.25, 4, "#7f9fd8", 0, 1.1, 1.75),
-    box(1.9, 0.4, 1.2, "#ffffff", 0, -2.2, 1.9), box(3.5, 2.8, 0.25, "#6f5238", 0, -3.2)],
-};
-const placed = (parts, x, z, turn = 0) => group(parts, { pos: [x, 0, z], rot: [0, (-turn * Math.PI) / 180, 0] });
-
-/** Simple furniture, so a room is recognized at a glance. Sizes adapt to the room; positions are from its center. */
-function furniture(kind, w, d) {
-  if (kind === "bedroom") return [placed(ITEMS.bed(), 0, -d / 2 + 3.9)];
-  if (kind === "office") return [placed(ITEMS.desk(), 0, -d / 2 + 1.7)];
-  if (kind === "bath") {
-    return [box(2.4, 1.6, d - 0.8, "#f7fafc", -w / 2 + 1.6, 0), box(1.8, 0.1, d - 1.6, "#7ecbf0", -w / 2 + 1.6, 0, 1.6),
-      box(1.8, 2.6, 1.5, "#e9eef4", w / 2 - 1.6, d / 2 - 1.2), tube(0.65, 1.3, "#ffffff", 0.2, d / 2 - 1.5)];
-  }
-  if (kind === "living") return [placed(ITEMS["sofa-set"](), 0, d / 2 - 6.8)];
-  if (kind === "dining") {
-    return [box(5, 0.3, 3.2, "#7a5a3c", 0, 0, 2.1), box(0.6, 2.1, 0.6, "#5e452e", 0, 0),
-      ...[[-1.4, -2.4], [1.4, -2.4], [-1.4, 2.4], [1.4, 2.4]].map(([x, z]) => box(1.2, 1.5, 1.2, "#a27b55", x, z))];
-  }
-  if (kind === "kitchen") {
-    return [box(1.9, 2.8, d - 4.5, "#e8e4dc", -w / 2 + 1.3, 0.6), box(2, 0.15, d - 4.4, "#4a5163", -w / 2 + 1.3, 0.6, 2.8),
-      box(2.3, 4.2, 2.4, "#cdd3dc", -w / 2 + 1.5, -d / 2 + 2), box(1.9, 2.8, d - 7.5, "#e8e4dc", w / 2 - 1.3, -1), box(2, 0.15, d - 7.4, "#4a5163", w / 2 - 1.3, -1, 2.8)];
-  }
-  if (kind === "garage") {
-    const wheels = [[-2.7, -4.6], [2.7, -4.6], [-2.7, 4.6], [2.7, 4.6]].map(([x, z]) => {
-      const wheel = tube(1.05, 0.7, "#1b1e27", x, z);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.y = 1.05;
-      return wheel;
-    });
-    return [box(5.8, 1.9, 14, "#c8505a", 0, 0, 0.9), box(5, 1.5, 7, "#2c3446", 0, 0.8, 2.8), ...wheels];
-  }
-  return [];
-}
-
-function deviceModel(d) {
-  const kind = d.kind || d.group, color = d.online ? LOOK[kind] || LOOK.other : "#5a6072";
-  const ring = tube(1.25, 0.08, d.online ? "#34d399" : "#6b7280", 0, 0, 0.02, d.online ? 0.7 : 0);
-  if (kind === "vacuum") return [ring, tube(1, 0.6, color, 0, 0, 0.1), tube(0.35, 0.15, "#7dd3fc", 0, 0, 0.7, 0.6)];
-  if (kind === "thermostat") return [ring, tube(0.12, 2.6, "#8b93a7", 0, 0, 0.1), box(1.5, 1, 0.25, color, 0, 0, 2.5), box(1.2, 0.7, 0.05, "#1d4ed8", 0, 0.15, 2.65)];
-  if (kind === "purifier" || kind === "air") return [ring, tube(0.75, 3.4, color, 0, 0, 0.1), tube(0.6, 0.12, d.online ? "#7dd3fc" : "#3a4152", 0, 0, 3.5, 0.6)];
-  const stand = tube(0.7, 2.1, "#6f5238", 0, 0, 0.1), top = 2.2;
-  if (d.group === "network") return [ring, stand, tube(0.6, 0.9, color, 0, 0, top)];
-  if (d.group === "speakers") return [ring, stand, tube(0.65, 0.45, color, 0, 0, top)];
-  if (d.group === "cameras") return [ring, stand, tube(0.2, 0.5, "#cfd6e4", 0, 0, top), solid(new THREE.SphereGeometry(0.5, 20, 14), color, 0, top + 0.9, 0),
-    box(0.5, 0.5, 0.5, "#cfd6e4", 0, 0.45, top + 0.65), box(0.3, 0.3, 0.1, "#38bdf8", 0, 0.75, top + 0.75)]; // the lens
-  if (d.group === "phones") return [ring, stand, box(1.1, 0.12, 0.7, color, 0, 0, top)];
-  if (d.group === "plugs") return [ring, stand, solid(new THREE.SphereGeometry(0.6, 20, 14), d.is_on ? "#ffd24a" : color, 0, top + 0.6, 0, d.is_on ? 1.4 : 0)];
-  return [ring, stand, box(0.9, 0.9, 0.9, color, 0, 0, top)];
+/** Splits a wall piece where it turns from an inner into an outer wall. `side` is the way an outer wall faces: n, s, e, w or "". */
+function facing([x1, y1, x2, y2], rooms) {
+  const flat = y1 === y2, from = flat ? x1 : y1, to = flat ? x2 : y2, at = flat ? y1 : x1;
+  const inside = (x, y) => rooms.some(({ rect: [a, b, w, d] }) => x > a && x < a + w && y > b && y < b + d);
+  const cuts = rooms.flatMap(({ rect: [a, b, w, d] }) => (flat ? [a, a + w] : [b, b + d])).filter((c) => c > from + 0.05 && c < to - 0.05);
+  const out = [];
+  [from, ...cuts.sort((a, b) => a - b), to].reduce((a, b) => {
+    if (b - a < 0.01) return a;
+    const m = (a + b) / 2, before = flat ? inside(m, at - 0.3) : inside(at - 0.3, m), after = flat ? inside(m, at + 0.3) : inside(at + 0.3, m);
+    const side = before === after ? "" : flat ? (after ? "n" : "s") : after ? "w" : "e", last = out[out.length - 1];
+    if (last && last.side === side) last.to = b;
+    else out.push({ side, from: a, to: b, at, flat });
+    return b;
+  });
+  return out;
 }
 
 /** Where a room's devices stand: at their own spot, or spread along the walls. */
@@ -144,24 +78,147 @@ function spots(room, devices) {
   });
 }
 
+/** One stretch of wall, or the part of it above and below an opening. */
+const stretch = ({ from, to, at, flat }, low, high, name = "wall", thick = WALL_W, over = WALL_W) => {
+  const long = to - from + over, mid = (from + to) / 2;
+  return box(flat ? long : thick, high - low, flat ? thick : long, name, flat ? mid : at, flat ? at : mid, low, name === "glass" ? 0 : 0.02);
+};
+const post = (o, where, low, high, w = 0.14, thick = 0.24) => box(o.flat ? w : thick, high - low, o.flat ? thick : w, "trim", o.flat ? where : o.at, o.flat ? o.at : where, low, 0.03);
+
+/** A window or sliding glass door, from its sill up to `head`, in a wall of height `wall`. */
+function glazing(o, sill, head, wall) {
+  const { from, to } = o, parts = [stretch(o, sill + 0.05, head - 0.05, "glass", 0.06, 0)];
+  if (sill > 0.3) parts.push(stretch(o, 0, sill, "wall", WALL_W, 0), stretch(o, sill, sill + 0.1, "trim", WALL_W + 0.3, 0.1));
+  else parts.push(stretch(o, 0, sill, "steel", 0.3, 0));
+  if (wall > head) parts.push(stretch(o, head, wall, "wall", WALL_W, 0));
+  parts.push(stretch(o, head - 0.14, head, "trim", 0.26, 0));
+  if (sill < 0.3) { // small panes
+    const n = Math.round((to - from) / 0.95), rows = Math.round((head - sill) / 1.05);
+    for (let i = 1; i < n; i++) parts.push(post(o, from + ((to - from) * i) / n, sill, head, 0.05, 0.1));
+    for (let i = 1; i < rows; i++) parts.push(stretch(o, sill + ((head - sill) * i) / rows - 0.025, sill + ((head - sill) * i) / rows + 0.025, "trim", 0.1, 0));
+  }
+  for (const where of [from + 0.07, (from + to) / 2, to - 0.07]) parts.push(post(o, where, sill, head));
+  return parts;
+}
+const TURNS = { n: 0, e: 90, s: 180, w: 270 }; // things on an outer wall have their back to it
+/** Curtains beside a window in a tall outer wall. */
+function drapes({ from, to, flat, at }, side, low) {
+  const long = to - from, high = 6.75, rod = tube(0.05, 0.05, long + 1.8, "brass", 0, 0, high - long / 2 - 0.9, [0, 0, Math.PI / 2]);
+  const parts = [rod, ...[-1, 1].flatMap((s) => curtain(0.95, low, high).map((m) => { m.position.x += (s * (long + 0.7)) / 2; return m; }))];
+  const off = side === "n" || side === "w" ? 0.42 : -0.42;
+  return placed(parts, flat ? (from + to) / 2 : at + off, flat ? at + off : (from + to) / 2, TURNS[side]);
+}
+/** What fills a doorway in a tall outer wall: a paneled door, or a garage door when it is that wide. */
+function entrance(o, side) {
+  const { from, to, flat, at } = o, head = 6.7, wide = to - from > 9, parts = [stretch(o, head, TALL, "wall", WALL_W, 0)];
+  if (to - from > 5 && !wide) return parts; // an open passage
+  parts.push(stretch(o, 0, head, wide ? "lacquer" : "oak", 0.18, 0));
+  const inward = side === "n" || side === "w" ? 0.12 : -0.12, rows = wide ? [0.3, 1.9, 3.5, 5.1] : [0.5, 3.6], across = wide ? 6 : 2, step = (to - from) / across;
+  for (const y of rows) {
+    for (let i = 0; i < across; i++) {
+      const panel = { from: from + i * step + 0.2, to: from + (i + 1) * step - 0.2, flat, at: at + inward };
+      parts.push(stretch(panel, y, y + (wide ? 1.3 : 2.6), wide ? "trim" : "oak", 0.1, 0));
+    }
+  }
+  if (!wide) parts.push(box(0.16, 0.16, 0.16, "brass", flat ? to - 0.3 : at + inward * 2, flat ? at + inward * 2 : to - 0.3, 3.1, 0.07));
+  return parts;
+}
+
+const QUAD = "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
+/** The two flat steps after drawing: add one picture to the average, and show the result with natural contrast. */
+function darkroom(renderer) {
+  const lens = new THREE.Camera(), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), paper = new THREE.Scene().add(sheet);
+  sheet.frustumCulled = false;
+  const add = new THREE.ShaderMaterial({
+    vertexShader: QUAD, fragmentShader: "uniform sampler2D one; varying vec2 at; void main() { gl_FragColor = texture2D(one, at); }",
+    uniforms: { one: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.ConstantAlphaFactor, blendDst: THREE.OneMinusConstantAlphaFactor,
+  });
+  const print = new THREE.ShaderMaterial({
+    vertexShader: QUAD,
+    fragmentShader: `uniform sampler2D quick, fine; uniform float share; varying vec2 at;
+      void main() {
+        vec4 c = mix(texture2D(quick, at), texture2D(fine, at), share);
+        gl_FragColor = vec4(c.rgb / max(c.a, 0.001), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5; // hides steps in soft shadows
+        gl_FragColor = vec4((gl_FragColor.rgb + grain / 200.0) * c.a, c.a);
+      }`,
+    uniforms: { quick: { value: null }, fine: { value: null }, share: { value: 0 } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+  });
+  const run = (material, target) => {
+    sheet.material = material;
+    renderer.setRenderTarget(target);
+    renderer.autoClear = false;
+    renderer.render(paper, lens);
+    renderer.autoClear = true;
+  };
+  return {
+    add(one, sum, n) { add.uniforms.one.value = one.texture; add.blendAlpha = 1 / n; run(add, sum); },
+    print(quick, fine, share) {
+      Object.assign(print.uniforms.quick, { value: quick.texture });
+      Object.assign(print.uniforms.fine, { value: fine.texture });
+      print.uniforms.share.value = share;
+      run(print, null);
+    },
+    dispose() { add.dispose(); print.dispose(); sheet.geometry.dispose(); },
+  };
+}
+
 /** `host` is the element to fill; `onPick(device)` runs when a device's label is tapped. Throws where WebGL is missing. */
 function createHouse(host, onPick) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({ alpha: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.16;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
   const labels = document.createElement("div");
   labels.className = "house-labels";
   host.replaceChildren(renderer.domElement, labels);
 
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 1, 500);
-  const sun = new THREE.DirectionalLight("#fff1da", 2.4);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.normalBias = 0.05;
-  scene.add(new THREE.HemisphereLight("#ffffff", "#5d6788", 1.5), sun, sun.target);
+  const film = (samples) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples });
+  const quick = film(4), one = film(0), sum = film(0), room = darkroom(renderer);
+  sum.depthBuffer = false;
+  one.depthTexture = new THREE.DepthTexture(1, 1); // tells what stands in front of the dog
 
-  let home = null, people = null, tags = [], corners = [], size = [1, 1, 1], turn = 0.65, tilt = 0.59, frame = 0, shape = "", shown = "";
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 1, 500);
+  const lamp = (color) => {
+    const light = new THREE.DirectionalLight(color, 0);
+    light.castShadow = true;
+    light.shadow.mapSize.set(2048, 2048);
+    light.shadow.normalBias = 0.06;
+    light.shadow.bias = -0.0004;
+    scene.add(light, light.target);
+    return light;
+  };
+  const sun = lamp("#fff0da"), sky = lamp("#f2f6ff");
+  const fill = new THREE.HemisphereLight("#ffffff", "#c9b8a4", 0.75), dome = new THREE.HemisphereLight("#f2f6ff", "#000000", SKY / 2);
+  scene.add(fill, dome);
+  { // something for metal and ceramics to reflect
+    const studio = new THREE.Scene(), glow = (color, w, h, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+      m.position.set(x, y, z);
+      m.lookAt(0, 0, 0);
+      studio.add(m);
+    };
+    studio.background = new THREE.Color("#6f747c");
+    glow("#ffffff", 9, 5, -6, 7, 4);
+    glow("#ffffff", 6, 6, 7, 6, -3);
+    glow("#3c3f45", 30, 30, 0, -6, 0);
+    const maker = new THREE.PMREMGenerator(renderer);
+    scene.environment = maker.fromScene(studio, 0.05).texture;
+    scene.environmentIntensity = 0.35;
+    maker.dispose();
+    studio.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+  }
+
+  let home = null, people = null, sides = {}, tags = [], corners = [], reach = 1, turn = 0.65, tilt = 0.59, frame = 0, pause = 0, passes = 0, shape = "", shown = "";
+  const look = { depth: { value: one.depthTexture }, size: { value: new THREE.Vector2(1, 1) }, on: { value: 0 } }, petName = document.createElement("span");
+  petName.className = "house-device house-pet";
+  let pet = null, petCalled = "", petFrame = 0, petRest = 0, walls = [], stood = "";
 
   function drop(part) {
     if (!part) return;
@@ -170,74 +227,249 @@ function createHouse(host, onPick) {
   }
 
   function tag(className, text, x, y, z, device) {
-    const el = document.createElement(device ? "button" : "span");
+    const el = document.createElement("button");
     el.className = className;
     el.textContent = text; // device names come from the devices themselves, so never as HTML
-    if (device) el.addEventListener("click", () => onPick(device));
+    el.addEventListener("click", () => onPick(device));
     labels.append(el);
-    tags.push({ el, at: new THREE.Vector3(x, y, z), device });
+    tags.push({ el, at: new THREE.Vector3(x, y, z) });
+  }
+
+  /** Points a light at the house from a direction given by its height (0 to 1) and its angle around the house. */
+  function aim(light, height, angle) {
+    const flat = Math.sqrt(1 - height * height) * reach * 2;
+    light.position.set(Math.sin(angle) * flat, height * reach * 2, Math.cos(angle) * flat);
+  }
+
+  const shift = [0, 0];
+  /** Places the camera so that the visible house fills the view and sits in its middle, whatever its shape and from every side. */
+  function frameHouse(w, h) {
+    const eye = [Math.sin(turn) * Math.cos(tilt), Math.sin(tilt), Math.cos(turn) * Math.cos(tilt)], far = reach * 4;
+    const behind = { n: eye[2] > 0.02, s: eye[2] < -0.02, w: eye[0] > 0.02, e: eye[0] < -0.02 }; // these outer walls stand behind the rooms
+    for (const [side, { tall, low }] of Object.entries(sides)) {
+      tall.visible = behind[side];
+      low.visible = !behind[side];
+    }
+    camera.aspect = w / h;
+    camera.zoom = 1;
+    camera.position.set(...eye.map((v) => v * far));
+    camera.lookAt(0, 0, 0);
+    camera.clearViewOffset();
+    camera.updateMatrixWorld();
+    const seen = corners.filter((c) => !c.side || behind[c.side]).map((c) => c.at.clone().project(camera));
+    const span = (k) => { const all = seen.map((p) => p[k]); return [Math.min(...all), Math.max(...all)]; };
+    const [x1, x2] = span("x"), [y1, y2] = span("y");
+    camera.zoom = Math.min(1.88 / (x2 - x1), 1.84 / (y2 - y1));
+    shift[0] = ((x1 + x2) / 4) * camera.zoom * w;
+    shift[1] = (-(y1 + y2) / 4) * camera.zoom * h;
+    camera.setViewOffset(w, h, ...shift, w, h);
   }
 
   function draw() {
     frame = 0;
+    passes = 0;
+    clearTimeout(pause);
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h) return;
-    renderer.setSize(w, h);
-    camera.aspect = w / h;
-    const [sw, sd] = size, reach = Math.hypot(sw, sd) / 2, half = Math.tan((camera.fov * Math.PI) / 360);
-    const far = Math.max(reach / (half * camera.aspect), (reach * Math.sin(tilt) + 2) / half) * 1.06;
-    camera.position.set(Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, Math.cos(turn) * Math.cos(tilt) * far);
-    camera.lookAt(0, 0, 0);
-    camera.clearViewOffset();
-    camera.updateMatrixWorld();
-    // Slide the picture so the house, whatever its shape, is in the middle from every side
-    const seen = corners.map((c) => c.clone().project(camera)), mid = (k) => (Math.min(...seen.map((p) => p[k])) + Math.max(...seen.map((p) => p[k]))) / 2;
-    camera.setViewOffset(w, h, (mid("x") * w) / 2, (-mid("y") * h) / 2, w, h);
+    if (renderer.domElement.clientWidth !== w || renderer.domElement.clientHeight !== h) renderer.setSize(w, h);
+    const dots = renderer.getPixelRatio();
+    if (one.width !== Math.floor(w * dots) || one.height !== Math.floor(h * dots)) { // a depth picture cannot change its size
+      one.depthTexture.dispose();
+      one.depthTexture = look.depth.value = new THREE.DepthTexture(Math.floor(w * dots), Math.floor(h * dots));
+    }
+    for (const target of [quick, one, sum]) target.setSize(Math.floor(w * dots), Math.floor(h * dots));
+    frameHouse(w, h);
+    aim(sun, 0.8, turn - 1);
+    aim(sky, 0.99, 0);
+    look.size.value.set(one.width, one.height);
+    look.on.value = 0;
+    if (pet) { pet.setShadow(0); scene.add(pet.all); } // while turning he is simply part of the scene
+    sun.intensity = SUN;
+    sky.intensity = 0;
+    sky.shadow.autoUpdate = !sky.shadow.map; // unused while turning, but it must exist
+    dome.intensity = SKY / 2; // the same light as all the sky directions together, only without their shadows
+    renderer.setRenderTarget(quick);
     renderer.render(scene, camera);
+    if (pet) pet.scene.add(pet.all);
+    room.print(quick, sum, 0);
+    follow();
     for (const { el, at } of tags) {
       const p = at.clone().project(camera);
       el.style.transform = `translate(-50%, -100%) translate(${(((p.x + 1) / 2) * w).toFixed(1)}px, ${(((1 - p.y) / 2) * h).toFixed(1)}px)`;
       el.style.zIndex = String(Math.round((1 - p.z) * 1e5));
     }
+    pause = setTimeout(() => { frame = frame || requestAnimationFrame(refine); }, 90); // wait for the finger to rest
   }
-  const redraw = () => { frame = frame || requestAnimationFrame(draw); };
+
+  /** Shows the averaged picture, with the dog on top. */
+  function compose() {
+    const share = Math.min(1, Math.max(0, (passes - 10) / (SHARP - 10)));
+    room.print(quick, sum, share);
+    if (!pet || !share) return;
+    look.on.value = 1;
+    pet.setShadow(share);
+    camera.updateMatrixWorld();
+    renderer.autoClear = false;
+    renderer.render(pet.scene, camera);
+    renderer.autoClear = true;
+    follow();
+  }
+  function follow() {
+    if (!pet) return;
+    const w = host.clientWidth, h = host.clientHeight, at = pet.top();
+    const p = new THREE.Vector3(at.x - middle[0], at.y, at.z - middle[1]).project(camera);
+    petName.textContent = pet.asleep() ? `${petCalled} · zzz` : petCalled;
+    petName.style.transform = `translate(-50%, -100%) translate(${(((p.x + 1) / 2) * w).toFixed(1)}px, ${(((1 - p.y) / 2) * h).toFixed(1)}px)`;
+  }
+  /** The dog's own clock: 30 steps a second while he is up, none during a nap. */
+  let last = 0;
+  function stroll(now) {
+    petFrame = requestAnimationFrame(stroll);
+    if (now - last < 30) return;
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (grip || passes < SHARP) return; // he waits until the picture is sharp
+    const nap = pet.move(dt);
+    if (passes >= PASSES) compose(); // before that, every refined picture shows him anyway
+    if (!nap) return;
+    cancelAnimationFrame(petFrame);
+    if (nap < 1e6) petRest = setTimeout(() => { pet.wake(); petFrame = requestAnimationFrame(stroll); }, nap * 1000);
+  }
+
+  function refine() {
+    frame = 0;
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h) return;
+    if (passes < PASSES) { // one a frame, so a finger can take over at any moment
+      const n = ++passes, a = (n * 0.7548776662) % 1, b = (n * 0.5698402910) % 1, c = (n * 0.6180339887) % 1; // evenly spread, never repeating
+      aim(sun, 0.8 + (a - 0.5) * 0.2, turn - 1 + (b - 0.5) * 0.34);
+      aim(sky, 0.1 + 0.89 * a, b * 2 * Math.PI);
+      sun.intensity = SUN;
+      sky.intensity = SKY;
+      sky.shadow.autoUpdate = true;
+      dome.intensity = 0;
+      camera.setViewOffset(w, h, shift[0] + c - 0.5, shift[1] + ((n * 0.3819660113) % 1) - 0.5, w, h); // a hair's width off each time, for smooth edges
+      renderer.setRenderTarget(one);
+      renderer.render(scene, camera);
+      room.add(one, sum, n);
+    }
+    camera.setViewOffset(w, h, ...shift, w, h);
+    compose();
+    if (passes < PASSES) frame = requestAnimationFrame(refine);
+  }
+  const redraw = () => {
+    if (passes) { cancelAnimationFrame(frame); frame = 0; passes = 0; }
+    frame = frame || requestAnimationFrame(draw);
+  };
 
   function build({ rooms, doors, windows, glass_doors: glassDoors }) {
     drop(home);
     const right = Math.max(...rooms.map(({ rect: r }) => r[0] + r[2])), bottom = Math.max(...rooms.map(({ rect: r }) => r[1] + r[3]));
     const left = Math.min(...rooms.map(({ rect: r }) => r[0])), top = Math.min(...rooms.map(({ rect: r }) => r[1]));
-    size = [right - left, bottom - top];
-    const middle = [(left + right) / 2, (top + bottom) / 2];
-    corners = rooms.flatMap(({ rect: [x, y, w, d] }) => [[x, y], [x + w, y], [x, y + d], [x + w, y + d]])
-      .flatMap(([x, y]) => [0, WALL_H].map((up) => new THREE.Vector3(x - middle[0], up, y - middle[1])));
-    const parts = rooms.flatMap(({ kind, furniture: own, rect: [x, y, w, d] }) => [
-      box(w, 0.3, d, FLOORS[kind] || FLOORS.hall, x + w / 2, y + d / 2, -0.3),
-      ...(own.length
+    const middle = [(left + right) / 2, (top + bottom) / 2], pos = [-middle[0], 0, -middle[1]];
+    reach = Math.hypot(right - left, bottom - top) / 2 + 3;
+    const base = [], outer = { n: [[], []], s: [[], []], e: [[], []], w: [[], []] }; // each way: the tall version and the low one
+    corners = [];
+    const corner = (x, y, up, side) => corners.push({ side, at: new THREE.Vector3(x - middle[0], up, y - middle[1]) });
+
+    for (const { kind, furniture: own, rect: [x, y, w, d] } of rooms) {
+      for (const [a, b] of [[x, y], [x + w, y], [x, y + d], [x + w, y + d]]) { corner(a, b, -0.5); corner(a, b, LOW); }
+      base.push(slab(x, y, w, d, FLOORS[kind] || "planks", 0.01), box(w + 0.6, 0.5, d + 0.6, "plinth", x + w / 2, y + d / 2, -0.5, 0));
+      const door = doors.find(([x1, y1, x2, y2]) => (x1 === x2 && (Math.abs(x1 - x) < 0.05 || Math.abs(x1 - x - w) < 0.05) && y1 >= y - 0.05 && y2 <= y + d + 0.05));
+      const doorSide = door && (door[1] + door[3]) / 2 > y + d / 2 ? 1 : -1;
+      base.push(...(own.length
         ? own.filter((f) => f.item in ITEMS).map((f) => placed(ITEMS[f.item](), x + f.at[0], y + f.at[1], f.turn))
-        : [furniture(kind, w, d)].filter((f) => f.length).map((f) => placed(f, x + w / 2, y + d / 2))),
-    ]);
-    for (const [x1, y1, x2, y2] of wallPieces(rooms, [...doors, ...windows, ...glassDoors])) {
-      parts.push(box(x2 - x1 + WALL_W, WALL_H, y2 - y1 + WALL_W, "#e9edf6", (x1 + x2) / 2, (y1 + y2) / 2));
+        : [placed([new THREE.Group(), ...furniture(kind, w, d, doorSide)], x + w / 2, y + d / 2)]));
     }
-    const glazed = [...windows.map((g) => [g, SILL_H]), ...glassDoors.map((g) => [g, TRACK_H])];
-    for (const [[x1, y1, x2, y2], sill] of glazed) {
-      const w = Math.abs(x2 - x1), d = Math.abs(y2 - y1), x = (x1 + x2) / 2, y = (y1 + y2) / 2;
-      const glass = box(w || 0.12, WALL_H - sill, d || 0.12, "#ffffff", x, y, sill);
-      glass.material = GLASS;
-      glass.castShadow = false; // daylight comes through
-      parts.push(box(w || WALL_W, sill, d || WALL_W, "#e9edf6", x, y), glass);
-      parts.push(box(w ? 0.12 : 0.25, WALL_H - sill, d ? 0.12 : 0.25, "#ffffff", x, y, sill)); // the bar in the middle
+    // Built-in pieces go with the wall at their back
+    const wayOf = (turned) => Object.keys(TURNS).find((side) => TURNS[side] === (((turned || 0) % 360) + 360) % 360);
+    for (const { furniture: own, rect: [x, y] } of rooms) {
+      for (const f of own.filter((v) => v.item in BUILT_IN)) {
+        const way = wayOf(f.turn), versions = way ? outer[way] : [base, []];
+        [TALL - 0.15, LOW].forEach((high, i) => {
+          const parts = BUILT_IN[f.item](high);
+          if (parts.length) versions[i].push(placed(parts, x + f.at[0], y + f.at[1], f.turn));
+        });
+      }
     }
-    home = group(parts, { pos: [-middle[0], 0, -middle[1]] });
+    const wall = (o) => {
+      if (!o.side) return base.push(stretch(o, 0, LOW), stretch(o, LOW, LOW + 0.05, "trim"));
+      const [tall, low] = outer[o.side];
+      tall.push(stretch(o, 0, TALL), stretch(o, TALL, TALL + 0.05, "trim"), stretch(o, 0, 0.35, "trim", WALL_W + 0.08, 0));
+      low.push(stretch(o, 0, LOW), stretch(o, LOW, LOW + 0.05, "trim"));
+      for (const end of [o.from, o.to]) corner(o.flat ? end : o.at, o.flat ? o.at : end, TALL, o.side);
+    };
+    for (const piece of wallPieces(rooms, [...doors, ...windows, ...glassDoors])) facing(piece, rooms).forEach(wall);
+    const opening = ([x1, y1, x2, y2], fillTall, fillLow) => {
+      const o = facing([Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)], rooms)[0];
+      if (!o) return;
+      if (!o.side) return base.push(...fillLow(o));
+      outer[o.side][0].push(...fillTall(o), stretch(o, TALL, TALL + 0.05, "trim"));
+      outer[o.side][1].push(...fillLow(o));
+    };
+    for (const o of windows) opening(o, (p) => [...glazing(p, 2.5, 6.3, TALL), ...(p.to - p.from > 4 ? [drapes(p, p.side, 2.1)] : [])], (p) => glazing(p, 1.3, LOW, LOW));
+    for (const o of glassDoors) opening(o, (p) => glazing(p, 0.12, 6.7, TALL), (p) => glazing(p, 0.12, LOW, LOW));
+    for (const o of doors) opening(o, (p) => entrance(p, p.side), () => []);
+
+    // Rooms without furniture of their own also get a picture on each outer wall that has space
+    const empty = (x, y) => !rooms.some(({ rect: [a, b, w, d] }) => x > a && x < a + w && y > b && y < b + d), open = [...doors, ...windows, ...glassDoors];
+    let hung = 0;
+    for (const { kind, furniture: own, rect: [x, y, w, d] } of rooms) {
+      if (own.length || !["bedroom", "office", "living", "dining"].includes(kind)) continue;
+      for (const [side, px, py, ox, oy] of [["n", x + w / 2, y, 0, 1], ["s", x + w / 2, y + d, 0, -1], ["w", x, y + d / 2, 1, 0], ["e", x + w, y + d / 2, -1, 0]]) {
+        const blocked = open.some(([x1, y1, x2, y2]) => (oy ? Math.abs(y1 - py) < 0.1 && y1 === y2 && Math.min(x1, x2) < px + 2.8 && Math.max(x1, x2) > px - 2.8
+          : Math.abs(x1 - px) < 0.1 && x1 === x2 && Math.min(y1, y2) < py + 2.8 && Math.max(y1, y2) > py - 2.8));
+        if (blocked || !empty(px - ox * 0.5, py - oy * 0.5)) continue;
+        outer[side][0].push(placed(framed(3, 1.9, `art${hung++ % 3}`, 4.5), px + ox * 0.28, py + oy * 0.28, TURNS[side]));
+      }
+    }
+
+    // Whatever is taller than a rug and lower than a table top is in the dog's way
+    walls = [];
+    const measured = new THREE.Box3();
+    for (const parts of [base, ...Object.values(outer).map(([, low]) => low)]) {
+      const all = group([new THREE.Group(), ...parts]);
+      all.updateMatrixWorld(true);
+      all.traverse((m) => {
+        if (!m.isMesh) return;
+        const { min, max } = measured.setFromObject(m);
+        if (max.y > 0.25 && min.y < 2.2) walls.push([min.x, min.z, max.x, max.z]);
+      });
+    }
+
+    home = group([join(group(base))]);
+    sides = {};
+    for (const [side, versions] of Object.entries(outer)) {
+      const [tall, low] = versions.map((parts) => join(group([new THREE.Group(), ...parts])));
+      sides[side] = { tall, low };
+      home.add(tall, low);
+    }
+    home.position.set(...pos);
     scene.add(home);
-    const reach = Math.hypot(...size) / 2 + 3;
-    sun.position.set(-reach * 0.7, reach * 1.6, reach * 0.5);
-    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 4 });
-    sun.shadow.camera.updateProjectionMatrix();
+    for (const light of [sun, sky]) {
+      Object.assign(light.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 4 });
+      light.shadow.camera.updateProjectionMatrix();
+    }
+    ground.scale.setScalar(reach * 2.6);
     return middle;
   }
 
-  let middle = [0, 0];
+  // The floor of the "studio": it only catches the house's shadow and fades out
+  const fade = picture(1, 256, (c, s) => {
+    const spot = c.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    spot.addColorStop(0, "#fff");
+    spot.addColorStop(0.55, "#999");
+    spot.addColorStop(1, "#000");
+    c.fillStyle = spot;
+    c.fillRect(0, 0, s, s);
+  });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: "#39455c", roughness: 1, envMapIntensity: 0, transparent: true, alphaMap: fade, depthWrite: false }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.52;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  let middle = [0, 0], moved = false;
   function show(house, devices) {
     const plan = JSON.stringify(house), who = JSON.stringify(devices.map((d) => [d.mac, d.name, d.room, d.at, d.turn, d.online, d.is_on, d.detail, d.group]));
     if (plan === shape && who === shown) return;
@@ -247,18 +479,37 @@ function createHouse(host, onPick) {
     drop(people);
     labels.replaceChildren();
     tags = [];
-    const parts = [];
-    for (const room of house.rooms) {
-      const here = devices.filter((v) => v.room === room.id);
-      spots(room, here).forEach(([px, py], i) => {
+    const parts = [], spotsTaken = [];
+    for (const place of house.rooms) {
+      const here = devices.filter((v) => v.room === place.id);
+      spots(place, here).forEach(([px, py], i) => {
+        spotsTaken.push([px, py]);
         const v = here[i], at = [px - middle[0], 0, py - middle[1]];
         parts.push(placed(deviceModel(v), at[0], at[2], v.turn));
         const extra = !v.online ? "Offline" : v.is_on != null ? (v.is_on ? "On" : "Off") : v.group === "air" ? v.detail : "";
-        tag(`house-device${v.online ? "" : " is-off"}${v.is_on ? " is-on" : ""}`, extra ? `${v.name} · ${extra}` : v.name, at[0], 4.4, at[2], v);
+        tag(`house-device${v.online ? "" : " is-off"}${v.is_on ? " is-on" : ""}`, extra ? `${v.name} · ${extra}` : v.name, at[0], LABEL[v.kind || v.group] || 4.6, at[2], v);
       });
     }
-    people = parts.length ? group(parts) : null;
+    people = parts.length ? join(group(parts)) : null;
     if (people) scene.add(people);
+    if (house.pet) {
+      if (!pet) {
+        pet = createPet(look);
+        pet.scene.environment = scene.environment;
+        pet.scene.environmentIntensity = 0.35;
+        const warm = new THREE.DirectionalLight("#fff0da", SUN * 0.8);
+        warm.position.set(-0.4, 0.8, 0.45);
+        pet.scene.add(warm, new THREE.HemisphereLight("#ffffff", "#b59f88", SKY * 0.62));
+        petFrame = requestAnimationFrame(stroll);
+      }
+      petCalled = house.pet;
+      const places = JSON.stringify(spotsTaken);
+      if (stood !== plan + places) pet.setMap(house.rooms, [...walls, ...spotsTaken.map(([x, y]) => [x - 0.5, y - 0.5, x + 0.5, y + 0.5])]);
+      stood = plan + places;
+      pet.all.position.set(-middle[0], 0, -middle[1]);
+      if (!moved) { pet.move(0); moved = true; }
+      labels.append(petName);
+    }
     redraw();
   }
 
@@ -273,7 +524,7 @@ function createHouse(host, onPick) {
     redraw();
   });
   for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, () => { grip = null; });
-  canvas.addEventListener("webglcontextrestored", redraw); // iPadOS may drop it while in the background
+  canvas.addEventListener("webglcontextrestored", () => { sky.shadow.needsUpdate = true; redraw(); }); // iPadOS may drop it while in the background
   const watch = new ResizeObserver(redraw);
   watch.observe(host);
 
@@ -281,11 +532,20 @@ function createHouse(host, onPick) {
     show,
     dispose() {
       cancelAnimationFrame(frame);
+      clearTimeout(pause);
+      cancelAnimationFrame(petFrame);
+      clearTimeout(petRest);
+      if (pet) pet.dispose();
       watch.disconnect();
       drop(home);
       drop(people);
-      materials.forEach((m) => m.dispose());
-      materials.clear();
+      dropSurfaces();
+      drop(ground);
+      ground.material.dispose();
+      fade.dispose();
+      room.dispose();
+      one.depthTexture.dispose();
+      for (const target of [quick, one, sum]) target.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       host.replaceChildren();

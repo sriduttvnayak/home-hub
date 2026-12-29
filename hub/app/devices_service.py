@@ -83,7 +83,7 @@ def load_house(path: str) -> Dict[str, Any]:
                     "hidden": d.get("hidden") is True,
                 }
         gaps = {key: [g for g in raw.get(key) or [] if _numbers(g, 4)] for key in ("doors", "windows", "glass_doors")}
-        return {"rooms": rooms, **gaps, "devices": devices}
+        return {"rooms": rooms, **gaps, "devices": devices, "pet": str(raw.get("pet") or "").strip()[:20]}
     except FileNotFoundError:
         return empty
     except Exception as exc:
@@ -152,7 +152,7 @@ class DevicesService:
             "configured": self.is_configured(),
             **self._latest,
             "devices": devices,
-            "house": {k: house[k] for k in ("rooms", "doors", "windows", "glass_doors")} if house["rooms"] else None,
+            "house": {k: house.get(k) for k in ("rooms", "doors", "windows", "glass_doors", "pet")} if house["rooms"] else None,
         }
 
     def _load_seen(self) -> Dict[str, Dict[str, Any]]:

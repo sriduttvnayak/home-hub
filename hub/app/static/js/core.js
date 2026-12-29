@@ -4,7 +4,7 @@ import { syncHouse } from "./devices.js";
 
 const state = {
   activeTab: "family",
-  opsSection: "devices", // what Ops-Center shows: a data-ops from its switch
+  opsSection: "house", // what Ops-Center shows: a data-ops from its switch; "devices" where there is no house.yaml
   calMode: "3day",
   familyView: "home", // what the Family tab shows: a data-view from the sidebar
   memberName: "", // whose personal page it is

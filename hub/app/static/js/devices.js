@@ -75,6 +75,14 @@ function showDevice(d) {
   $("house-info").textContent = [d.name, place && place.name, statusText(d), d.mac, d.ip].filter(Boolean).join(" · ");
 }
 
+/** The labels in the 3D view are off until asked for. */
+function toggleHouseLabels() {
+  const shown = $("house-view").classList.toggle("show-labels");
+  $("house-names").textContent = shown ? "Hide labels" : "Show labels";
+  $("house-names").setAttribute("aria-pressed", String(shown));
+  $("house-info").textContent = shown ? "Drag to turn the house. Tap a label for details." : "Drag to turn the house.";
+}
+
 /** The 3D view exists only while it is on screen, so its graphics memory is free the rest of the time. */
 async function syncHouse() {
   const wanted = () => state.activeTab === "robops" && state.opsSection === "house" && Boolean(state.devices && state.devices.house);
@@ -114,4 +122,4 @@ function showOpsSection(section) {
   syncHouse();
 }
 
-export { renderDevices, showOpsSection, syncHouse };
+export { renderDevices, showOpsSection, syncHouse, toggleHouseLabels };

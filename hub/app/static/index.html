@@ -357,16 +357,17 @@
     <!-- TAB 3: OPS-CENTER & BACKYARD TELEMETRY -->
     <main id="view-robops" class="view" role="tabpanel">
       <div class="seg-mini ops-switch" role="group" aria-label="Ops-Center section">
-        <button class="seg-btn active" data-ops="devices" aria-pressed="true">Home Devices</button>
-        <button class="seg-btn hidden" data-ops="house" aria-pressed="false">House</button>
+        <button class="seg-btn hidden active" data-ops="house" aria-pressed="true">House</button>
+        <button class="seg-btn" data-ops="devices" aria-pressed="false">Home Devices</button>
         <button class="seg-btn" data-ops="pond" aria-pressed="false">Pond Sensor</button>
       </div>
 
       <!-- 3D house: only offered when config/house.yaml has rooms; three.js loads when it is first opened -->
-      <div id="ops-house" class="ops-pane house-pane hidden">
+      <div id="ops-house" class="ops-pane house-pane">
         <section class="card house-card">
           <div id="house-view" class="house-view"></div>
-          <div id="house-info" class="house-info" role="status">Drag to turn the house. Tap a device for details.</div>
+          <button id="house-names" class="house-names" type="button" aria-pressed="false" aria-controls="house-view">Show labels</button>
+          <div id="house-info" class="house-info" role="status">Drag to turn the house.</div>
         </section>
         <aside class="card house-side">
           <div class="device-group-head">
@@ -477,7 +478,7 @@
 
       </div>
 
-      <div id="ops-devices" class="ops-pane">
+      <div id="ops-devices" class="ops-pane hidden">
       <!-- Everything on the home Wi-Fi, by MAC -->
       <section class="card devices-section">
         <div class="pond-title-row">

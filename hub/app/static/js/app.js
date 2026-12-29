@@ -3,7 +3,7 @@ import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
 import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar } from "./family.js";
 import { renderDyson, renderWinix, renderVacuum, renderThermostat, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
-import { renderDevices, showOpsSection } from "./devices.js";
+import { renderDevices, showOpsSection, toggleHouseLabels } from "./devices.js";
 import { renderTodos, applyThemes } from "./todo.js";
 import { renderRoutine } from "./routine.js";
 
@@ -230,6 +230,8 @@ function bindEvents() {
       if (b.dataset.ops === "pond") fetchHistory(); // the charts need their real size, so draw them once visible
     });
   });
+
+  $("house-names").addEventListener("click", toggleHouseLabels);
 
   $("btn-winix-refresh").addEventListener("click", async () => {
     try {

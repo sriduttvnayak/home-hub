@@ -78,6 +78,7 @@
 .house-pane { flex-direction: row; }
 
 .house-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -90,7 +91,25 @@
 
 .house-view canvas { display: block; touch-action: none; cursor: grab; }
 
-.house-labels { position: absolute; inset: 0; pointer-events: none; }
+.house-labels { position: absolute; inset: 0; pointer-events: none; visibility: hidden; }
+
+.house-view.show-labels .house-labels { visibility: visible; }
+
+.house-names {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
 
 .house-labels > * { position: absolute; top: 0; left: 0; white-space: nowrap; }
 
@@ -109,6 +128,8 @@
 }
 
 .house-device.is-on { color: #ffd24a; }
+
+.house-device.house-pet { z-index: 200000; min-height: 0; padding: 3px 9px; color: #ffdca8; pointer-events: none; }
 
 .house-device.is-off { color: var(--text-dim); }
 

@@ -2,13 +2,18 @@
 # Changes show after a page reload; the hub does not need a restart. Leave out `rooms` to only name devices.
 
 # Rooms in feet, seen from above: [left, top, width, depth]. Shared edges become one wall.
-# kind (optional, picks the floor and furniture): bedroom, office, bath, living, dining, kitchen, garage, hall, closet
+# kind (optional, picks the floor and furniture): bedroom, office, bath, living, dining, kitchen, garage, hall, closet, pantry
 # open: true draws no walls of its own
-# furniture (optional, instead of what `kind` brings): item is desk, bed, twin-bed, sofa-set or fireplace-console, at is its middle in feet from the room's
+# furniture (optional, instead of what `kind` brings): item is desk, bed, twin-bed, sofa-set, fireplace-console, nightstand, plant, tree, couch, end-table,
+# arc-lamp, area-rug, mat, ottoman, play-couch, kids-table, tent, play-center, sectional, armchair, wing-chair,
+# basket, cube-shelf, fig, christmas-tree, plant-stand, plant-table, patch-rug, or for an outer wall fireplace-wall or hanging-shelf; at is its middle in feet from the room's
 # top left corner, turn is in degrees, e.g. furniture: [{item: desk, at: [6, 2]}, {item: twin-bed, at: [10, 5], turn: 180}]
 rooms:
   - {id: bedroom, name: Bedroom, kind: bedroom, rect: [0, 0, 12, 11]}
   - {id: living, name: Living Room, kind: living, rect: [12, 0, 16, 11]}
+
+# The name of a dog who strolls around the 3D house and naps in his bed. Leave it out for no dog.
+pet: Rex
 
 # Gaps in the walls: [left, top, right, bottom], along one wall
 doors:

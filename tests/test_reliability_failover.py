@@ -103,14 +103,14 @@ class TestReliabilityAndFailover(unittest.TestCase):
         here = {plug: "192.168.1.2", phone: "192.168.1.3", tuya: "192.168.1.4"}
         with tempfile.TemporaryDirectory() as td:
             house = Path(td) / "house.yaml"
-            house.write_text("rooms:\n  - {id: hall, rect: [0, 0, 5, 9], furniture: [{item: desk, at: [1, 1]}, {item: rug}]}\n  - {id: bad, rect: [0]}\ndoors:\n  - [0, 1, 0, 3]\n  - oops\nwindows:\n  - [0, 5, 0, 7]\n  - [1]\nglass_doors:\n  - [5, 2, 5, 8]\n"
+            house.write_text("rooms:\n  - {id: hall, rect: [0, 0, 5, 9], furniture: [{item: desk, at: [1, 1]}, {item: rug}]}\n  - {id: bad, rect: [0]}\ndoors:\n  - [0, 1, 0, 3]\n  - oops\nwindows:\n  - [0, 5, 0, 7]\n  - [1]\nglass_doors:\n  - [5, 2, 5, 8]\npet: Rex\n"
                              f"devices:\n  - {{mac: '{tuya}', name: Heater, group: other, room: hall, at: [1, 2], turn: 90}}\n"
                              f"  - {{mac: '{plug}', room: attic}}\n  - {{mac: nonsense}}\n", encoding="utf-8")
             svc = DevicesService(Settings(cache_dir=td, lan_router="192.168.1.1", house_file=str(house)), None, None)
             svc._latest["devices"] = svc._merge(here, known, 1000.0)
             shown = svc.get_cached()
             self.assertEqual(([r["id"] for r in shown["house"]["rooms"]], shown["house"]["doors"]), (["hall"], [[0, 1, 0, 3]]))
-            self.assertEqual(shown["house"]["windows"], [[0, 5, 0, 7]])
+            self.assertEqual((shown["house"]["windows"], shown["house"]["pet"]), ([[0, 5, 0, 7]], "Rex"))
             self.assertEqual(shown["house"]["glass_doors"], [[5, 2, 5, 8]])
             self.assertEqual(shown["house"]["rooms"][0]["furniture"], [{"item": "desk", "at": [1, 1], "turn": 0}])
             by_mac = {d["mac"]: d for d in shown["devices"]}
