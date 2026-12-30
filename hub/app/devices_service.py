@@ -98,7 +98,18 @@ def load_house(path: str) -> Dict[str, Any]:
                     "hidden": d.get("hidden") is True,
                 }
         gaps = {key: [g for g in raw.get(key) or [] if _numbers(g, 4)] for key in ("doors", "windows", "glass_doors")}
-        return {"rooms": rooms, **gaps, "devices": devices, "pet": str(raw.get("pet") or "").strip()[:20]}
+        raw_pond = raw.get("pond") if isinstance(raw.get("pond"), dict) else None
+        pond = (
+            {
+                "at": raw_pond["at"],
+                "length": float(raw_pond.get("length", 13.0)),
+                "width": float(raw_pond.get("width", 5.6)),
+                "turn": _turn(raw_pond),
+            }
+            if raw_pond and _numbers(raw_pond.get("at"), 2)
+            else None
+        )
+        return {"rooms": rooms, **gaps, "devices": devices, "pet": str(raw.get("pet") or "").strip()[:20], "pond": pond}
     except FileNotFoundError:
         return empty
     except Exception as exc:
@@ -167,7 +178,7 @@ class DevicesService:
             "configured": self.is_configured(),
             **self._latest,
             "devices": devices,
-            "house": {k: house.get(k) for k in ("rooms", "doors", "windows", "glass_doors", "pet")} if house["rooms"] else None,
+            "house": {k: house.get(k) for k in ("rooms", "doors", "windows", "glass_doors", "pet", "pond")} if house["rooms"] else None,
         }
 
     def _load_seen(self) -> Dict[str, Dict[str, Any]]:

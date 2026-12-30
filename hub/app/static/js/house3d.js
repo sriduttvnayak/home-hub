@@ -1,7 +1,7 @@
 /* The 3D house in Ops-Center: rooms seen from above, tall walls behind and low walls in front, with the devices standing in them.
    Draws only when something changed or a finger turns the house. Then it averages many pictures, each lit from another
    direction, for about a second, which gives the soft shadows; after that it costs no power. */
-import { THREE, group, dropSurfaces, picture, box, tube, slab, framed, curtain, placed, join } from "./house-shapes.js";
+import { THREE, group, dropSurfaces, picture, box, tube, ball, slab, framed, curtain, placed, join, surface, dice } from "./house-shapes.js";
 import { ITEMS, BUILT_IN, furniture, deviceModel } from "./house-furniture.js";
 import { createPet } from "./house-pet.js";
 
@@ -419,15 +419,90 @@ function createHouse(host, onPick) {
     frame = frame || requestAnimationFrame(draw);
   };
 
-  function build({ rooms, doors, windows, glass_doors: glassDoors }) {
+/** Peanut-shaped backyard koi pond with river-stone coping, deep basin, reflective water, lily pads & koi. */
+function buildPond({ at: [px, py], length = 13.5, width = 5.6, turn = 0 }) {
+  const rand = dice(4207);
+  const hl = length / 2, hw = width / 2, N = 40;
+  // Parametric peanut curve: two full lobes with a gentle waist pinch in the middle
+  const outline = (scale = 1) => {
+    const pts = [];
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const s = Math.sin(a), c = Math.cos(a);
+      const waist = 1 - 0.34 * Math.exp(-3.5 * s * s);
+      pts.push(new THREE.Vector2(c * hw * waist * scale, s * hl * scale));
+    }
+    return pts;
+  };
+  const flatShape = (pts, matName, y, depth = 0.08) => {
+    const shape = new THREE.Shape(pts);
+    const geom = depth > 0
+      ? new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 8 })
+      : new THREE.ShapeGeometry(shape);
+    geom.rotateX(-Math.PI / 2); // +Z normal -> +Y (facing upward toward camera)
+    const mesh = new THREE.Mesh(geom, surface(matName));
+    mesh.position.y = y;
+    mesh.receiveShadow = true;
+    mesh.castShadow = matName !== "pondwater";
+    return mesh;
+  };
+  const parts = [
+    flatShape(outline(1.06), "stone", -0.50, 0.20),      // outer flagstone ledge (-0.50..-0.30)
+    flatShape(outline(0.92), "pondbasin", -0.48, 0.20),  // dark deep basin (-0.48..-0.28)
+    flatShape(outline(0.93), "pondwater", -0.20, 0),     // glossy translucent water surface (-0.20)
+  ];
+  // Natural river stones ringing the peanut perimeter
+  const rim = outline(0.99);
+  for (let i = 0; i < rim.length; i += 2) {
+    const pt = rim[i], r = 0.28 + rand() * 0.22;
+    const stone = ball(r, i % 4 === 0 ? "stone" : "riverstone", pt.x, pt.y, -0.46, 0.5 + rand() * 0.2);
+    stone.scale.x = 0.85 + rand() * 0.4;
+    stone.scale.z = 0.85 + rand() * 0.4;
+    parts.push(stone);
+  }
+  // Small rock cascade cluster on the far outer lobe
+  for (const [rx, rz, rr, ry] of [[hw * 0.55, -hl * 0.55, 0.65, -0.35], [hw * 0.72, -hl * 0.42, 0.48, -0.40], [hw * 0.42, -hl * 0.68, 0.45, -0.42]]) {
+    parts.push(ball(rr, "riverstone", rx, rz, ry, 0.65));
+  }
+  // Floating lily pads + one pink blossom
+  for (const [lx, lz, lr] of [[-hw * 0.22, hl * 0.35, 0.42], [-hw * 0.36, hl * 0.5, 0.32], [hw * 0.18, -hl * 0.15, 0.36], [hw * 0.26, hl * 0.48, 0.3]]) {
+    parts.push(tube(lr, lr, 0.03, "leaf", lx, lz, -0.195));
+  }
+  parts.push(ball(0.14, "coral", -hw * 0.22, hl * 0.35, -0.17, 0.7));
+  // Subtle koi fish silhouettes just beneath the surface
+  for (const [kx, kz, ang, col] of [[0.1, hl * 0.15, 0.6, "coral"], [-0.35, -hl * 0.25, -0.8, "pillow"], [0.25, -hl * 0.45, 2.2, "coral"]]) {
+    const koi = ball(0.14, col, kx, kz, -0.26, 0.4);
+    koi.scale.z = 2.6;
+    koi.rotation.y = ang;
+    parts.push(koi);
+  }
+  // Ornamental grass tufts along the outer rim
+  for (const [gx, gz] of [[hw * 0.92, hl * 0.65], [hw * 0.95, -hl * 0.68], [hw * 0.75, 0.1]]) {
+    for (let k = 0; k < 5; k++) {
+      parts.push(tube(0.03, 0.07, 0.7 + rand() * 0.45, "fern", gx + (rand() - 0.5) * 0.35, gz + (rand() - 0.5) * 0.35, -0.45, [(rand() - 0.5) * 0.35, 0, (rand() - 0.5) * 0.35]));
+    }
+  }
+  return placed(parts, px, py, turn);
+}
+
+  function build({ rooms, doors, windows, glass_doors: glassDoors, pond }) {
     drop(home);
-    const right = Math.max(...rooms.map(({ rect: r }) => r[0] + r[2])), bottom = Math.max(...rooms.map(({ rect: r }) => r[1] + r[3]));
-    const left = Math.min(...rooms.map(({ rect: r }) => r[0])), top = Math.min(...rooms.map(({ rect: r }) => r[1]));
+    const right = Math.max(...rooms.map(({ rect: r }) => r[0] + r[2]), pond ? pond.at[0] + pond.width / 2 + 1 : -Infinity);
+    const bottom = Math.max(...rooms.map(({ rect: r }) => r[1] + r[3]), pond ? pond.at[1] + pond.length / 2 + 1 : -Infinity);
+    const left = Math.min(...rooms.map(({ rect: r }) => r[0]), pond ? pond.at[0] - pond.width / 2 - 1 : Infinity);
+    const top = Math.min(...rooms.map(({ rect: r }) => r[1]), pond ? pond.at[1] - pond.length / 2 - 1 : Infinity);
     const middle = [(left + right) / 2, (top + bottom) / 2], pos = [-middle[0], 0, -middle[1]];
     reach = Math.hypot(right - left, bottom - top) / 2 + 3;
     const base = [], outer = { n: [[], []], s: [[], []], e: [[], []], w: [[], []] }; // each way: the tall version and the low one
     corners = [];
     const corner = (x, y, up, side) => corners.push({ side, at: new THREE.Vector3(x - middle[0], up, y - middle[1]) });
+    if (pond) {
+      base.push(buildPond(pond));
+      for (const [a, b] of [
+        [pond.at[0] - pond.width / 2, pond.at[1] - pond.length / 2],
+        [pond.at[0] + pond.width / 2, pond.at[1] + pond.length / 2],
+      ]) corner(a, b, -0.4);
+    }
 
     for (const { kind, furniture: own, rect: [x, y, w, d] } of rooms) {
       for (const [a, b] of [[x, y], [x + w, y], [x, y + d], [x + w, y + d]]) { corner(a, b, -0.5); corner(a, b, LOW); }
