@@ -475,22 +475,26 @@ function buildPond({ at: [px, py], length = 13.5, width = 5.6, turn = 0 }) {
     stone.scale.z = 0.85 + rand() * 0.4;
     parts.push(stone);
   }
-  // Tiny rock waterfall on the north-west edge (closest to the plant in Guest b/r)
-  const wx = -hw * 0.42, wz = -hl * 0.82;
+  // Stepped rock waterfall on the north-west edge (closest to the plant in Guest b/r), facing into the pond
+  const wx = -hw * 0.52, wz = -hl * 0.78;
+  // Back/side stacked boulders (sit behind the water stream so they never cover it)
   for (const [dx, dz, rr, ry, sq] of [
-    [-0.45, -0.35, 0.58, -0.22, 0.75],
-    [-0.15, -0.48, 0.52, -0.26, 0.7],
-    [-0.58, -0.05, 0.44, -0.32, 0.65],
-    [-0.08, -0.18, 0.36, -0.36, 0.55],
+    [-0.55, -0.55, 0.72, -0.42, 0.85], // tall back rock (top ~0.80)
+    [-0.10, -0.68, 0.62, -0.42, 0.75], // north flank boulder
+    [-0.74, -0.10, 0.58, -0.42, 0.70], // west flank boulder
+    [-0.38, -0.38, 0.56, 0.28, 0.55],  // upper spillway cap rock (top ~0.90)
+    [-0.12, -0.22, 0.44, -0.35, 0.55], // lower step ledge
   ]) {
     parts.push(ball(rr, "riverstone", wx + dx, wz + dz, ry, sq));
   }
-  // Cascading water stream spilling off the rocks into a small white foam splash
+  // Bright cascading water sheet pouring down the pond-facing front (+x, +z) into frothy splash rings
   parts.push(
-    box(0.55, 0.06, 0.55, "water", wx - 0.12, wz - 0.15, 0.12, 0.02, [0.42, -0.65, 0]),
-    box(0.46, 0.05, 0.52, "water", wx + 0.14, wz + 0.10, -0.06, 0.02, [0.68, -0.65, 0]),
-    tube(0.36, 0.42, 0.02, "foam", wx + 0.30, wz + 0.28, -0.195),
-    tube(0.18, 0.22, 0.025, "foam", wx + 0.24, wz + 0.22, -0.185),
+    box(0.62, 0.08, 0.78, "waterfall", wx - 0.14, wz - 0.14, 0.44, 0.02, [0.52, -0.78, 0]),
+    box(0.76, 0.08, 0.85, "waterfall", wx + 0.18, wz + 0.18, 0.04, 0.02, [0.78, -0.78, 0]),
+    tube(0.58, 0.65, 0.03, "foam", wx + 0.46, wz + 0.46, -0.19),
+    tube(0.32, 0.38, 0.04, "foam", wx + 0.40, wz + 0.40, -0.175),
+    ball(0.11, "foam", wx + 0.30, wz + 0.36, -0.16, 0.7),
+    ball(0.09, "foam", wx + 0.52, wz + 0.34, -0.16, 0.7),
   );
   // Floating lily pads + one pink blossom (fish are animated in their own lightweight overlay scene)
   for (const [lx, lz, lr] of [[-hw * 0.22, hl * 0.35, 0.42], [-hw * 0.36, hl * 0.5, 0.32], [hw * 0.2, -hl * 0.12, 0.36], [hw * 0.26, hl * 0.48, 0.3]]) {
