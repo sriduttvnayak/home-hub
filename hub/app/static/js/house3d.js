@@ -241,6 +241,7 @@ function createHouse(host, onPick) {
   const look = { depth: { value: one.depthTexture }, size: { value: new THREE.Vector2(1, 1) }, on: { value: 0 } }, petName = document.createElement("span");
   petName.className = "house-device house-pet";
   let pet = null, petCalled = "", petFrame = 0, petRest = 0, walls = [], stood = "";
+  let fish = null, fishFrame = 0, fishLast = 0;
 
   function drop(part) {
     if (!part) return;
@@ -319,13 +320,13 @@ function createHouse(host, onPick) {
 
     // Reuse the cached finished render across tab switches: instant sharp display and zero GPU passes until dragged
     const hasSnap = Boolean(cachedSnap && cachedSnap.key === snapKey(w, h));
-    if (hasSnap && !grip && !pet) {
+    if (hasSnap && !grip && !pet && !fish) {
       snapImg.src = cachedSnap.url;
       snapImg.style.display = "block";
       placeLabels(w, h);
       return;
     }
-    if (hasSnap && !grip && pet) {
+    if (hasSnap && !grip && (pet || fish)) {
       snapImg.src = cachedSnap.url;
       snapImg.style.display = "block";
     } else {
@@ -337,6 +338,7 @@ function createHouse(host, onPick) {
     look.size.value.set(one.width, one.height);
     look.on.value = 0;
     if (pet) { pet.setShadow(0); scene.add(pet.all); } // while turning he is simply part of the scene
+    if (fish) scene.add(fish.all);
     sun.intensity = SUN;
     sky.intensity = 0;
     sky.shadow.autoUpdate = !sky.shadow.map; // unused while turning, but it must exist
@@ -344,23 +346,36 @@ function createHouse(host, onPick) {
     renderer.setRenderTarget(quick);
     renderer.render(scene, camera);
     if (pet) pet.scene.add(pet.all);
+    if (fish) fish.scene.add(fish.all);
     room.print(quick, sum, 0);
     placeLabels(w, h);
     pause = setTimeout(() => { frame = frame || requestAnimationFrame(refine); }, 90); // wait for the finger to rest
   }
 
-  /** Shows the averaged picture, with the dog on top. */
+  /** Shows the averaged picture, with the dog and pond fish on top. */
   function compose() {
     const share = Math.min(1, Math.max(0, (passes - 10) / (SHARP - 10)));
     room.print(quick, sum, share);
-    if (!pet || !share) return;
+    if ((!pet && !fish) || !share) return;
     look.on.value = 1;
-    pet.setShadow(share);
     camera.updateMatrixWorld();
     renderer.autoClear = false;
-    renderer.render(pet.scene, camera);
+    if (fish) renderer.render(fish.scene, camera);
+    if (pet) {
+      pet.setShadow(share);
+      renderer.render(pet.scene, camera);
+    }
     renderer.autoClear = true;
     follow();
+  }
+  function swim(now) {
+    fishFrame = requestAnimationFrame(swim);
+    if (now - fishLast < 60) return; // ~16 fps is silky smooth for gliding fish and saves GPU power
+    const dt = Math.min(0.12, (now - fishLast) / 1000);
+    fishLast = now;
+    if (!fish || grip || passes < SHARP) return;
+    fish.move(dt);
+    if (passes >= PASSES) compose();
   }
   function follow() {
     if (!pet) return;
@@ -477,38 +492,11 @@ function buildPond({ at: [px, py], length = 13.5, width = 5.6, turn = 0 }) {
     tube(0.36, 0.42, 0.02, "foam", wx + 0.30, wz + 0.28, -0.195),
     tube(0.18, 0.22, 0.025, "foam", wx + 0.24, wz + 0.22, -0.185),
   );
-  // Floating lily pads + one pink blossom
+  // Floating lily pads + one pink blossom (fish are animated in their own lightweight overlay scene)
   for (const [lx, lz, lr] of [[-hw * 0.22, hl * 0.35, 0.42], [-hw * 0.36, hl * 0.5, 0.32], [hw * 0.2, -hl * 0.12, 0.36], [hw * 0.26, hl * 0.48, 0.3]]) {
     parts.push(tube(lr, lr, 0.03, "leaf", lx, lz, -0.195));
   }
   parts.push(ball(0.14, "coral", -hw * 0.22, hl * 0.35, -0.17, 0.7));
-  // A few bright goldfish (body + small tail) just beneath the surface
-  for (const [kx, kz, ang, sc] of [
-    [0.18, hl * 0.16, 0.55, 1.0],
-    [-0.32, -hl * 0.22, -0.85, 0.9],
-    [0.28, -hl * 0.42, 2.1, 0.85],
-    [-0.08, hl * 0.56, -2.4, 0.95],
-  ]) {
-    const body = ball(0.11 * sc, "goldfish", kx, kz, -0.25, 0.45);
-    body.scale.z = 2.3;
-    body.rotation.y = ang;
-    const tail = box(0.03 * sc, 0.09 * sc, 0.14 * sc, "goldfish", kx - Math.sin(ang) * 0.24 * sc, kz - Math.cos(ang) * 0.24 * sc, -0.26, 0.01, [0, ang, 0]);
-    parts.push(body, tail);
-  }
-  // Small shoal of slender rosy red minnows
-  for (const [mx, mz, ang] of [
-    [-0.18, hl * 0.04, 0.4],
-    [-0.04, hl * 0.09, 0.52],
-    [-0.28, hl * 0.11, 0.35],
-    [0.35, -hl * 0.02, -1.1],
-    [0.44, -hl * 0.08, -1.0],
-    [0.12, -hl * 0.58, 1.4],
-  ]) {
-    const minnow = ball(0.055, "minnow", mx, mz, -0.24, 0.45);
-    minnow.scale.z = 2.4;
-    minnow.rotation.y = ang;
-    parts.push(minnow);
-  }
   // Ornamental grass tufts along the outer rim
   for (const [gx, gz] of [[hw * 0.92, hl * 0.65], [hw * 0.95, -hl * 0.68], [hw * 0.75, 0.1]]) {
     for (let k = 0; k < 5; k++) {
@@ -679,6 +667,97 @@ function buildPond({ at: [px, py], length = 13.5, width = 5.6, turn = 0 }) {
   ground.receiveShadow = true;
   scene.add(ground);
 
+/** Lightweight animated goldfish and rosy red minnows gliding inside the peanut-shaped pond. */
+function createPondFish(pond, depthUniforms) {
+  const fScene = new THREE.Scene();
+  const warm = new THREE.DirectionalLight("#fff0da", SUN * 0.9);
+  warm.position.set(-0.4, 0.9, 0.45);
+  fScene.add(warm, new THREE.HemisphereLight("#ffffff", "#5a8a99", SKY * 0.55));
+
+  const hl = (pond.length || 15) * 0.38, hw = (pond.width || 5.6) * 0.30;
+  const ownMats = new Map();
+  const depthMat = (name) => {
+    if (!ownMats.has(name)) {
+      const m = surface(name).clone();
+      m.transparent = true;
+      m.opacity = 0.88;
+      m.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, { houseDepth: depthUniforms.depth, houseSize: depthUniforms.size, houseOn: depthUniforms.on });
+        shader.fragmentShader = `uniform sampler2D houseDepth; uniform vec2 houseSize; uniform float houseOn;\n${shader.fragmentShader}`.replace(
+          "void main() {",
+          "void main() {\n if (houseOn > 0.5 && gl_FragCoord.z > texture2D(houseDepth, gl_FragCoord.xy / houseSize).r + 0.000004) discard;",
+        );
+      };
+      ownMats.set(name, m);
+    }
+    return ownMats.get(name);
+  };
+
+  const makeSwimmer = (matName, r, lenScale, hasTail) => {
+    const holder = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), depthMat(matName));
+    body.scale.set(1, 0.45, lenScale);
+    holder.add(body);
+    let tail = null;
+    if (hasTail) {
+      tail = new THREE.Mesh(new THREE.BoxGeometry(r * 0.28, r * 0.85, r * 1.35), depthMat(matName));
+      tail.position.z = -r * lenScale * 1.05;
+      holder.add(tail);
+    }
+    return { holder, tail };
+  };
+
+  // Swim paths stay comfortably inside the peanut lobes (waist pinch in the middle)
+  const swimmers = [
+    // 4 goldfish: slow graceful loops
+    { ...makeSwimmer("goldfish", 0.11, 2.3, true), phase: 0.0, speed: 0.22, rx: hw * 0.72, rz: hl * 0.82, wig: 6.5, y: -0.23, dir: 1 },
+    { ...makeSwimmer("goldfish", 0.10, 2.2, true), phase: 1.9, speed: 0.19, rx: hw * 0.62, rz: hl * 0.74, wig: 5.8, y: -0.24, dir: -1 },
+    { ...makeSwimmer("goldfish", 0.095, 2.2, true), phase: 3.7, speed: 0.25, rx: hw * 0.55, rz: hl * 0.86, wig: 7.0, y: -0.235, dir: 1 },
+    { ...makeSwimmer("goldfish", 0.105, 2.3, true), phase: 5.1, speed: 0.17, rx: hw * 0.68, rz: hl * 0.68, wig: 5.5, y: -0.245, dir: -1 },
+    // 6 rosy red minnows: two small darting shoals
+    { ...makeSwimmer("minnow", 0.055, 2.4, false), phase: 0.5, speed: 0.36, rx: hw * 0.60, rz: hl * 0.65, wig: 10.5, y: -0.22, dir: 1, ox: 0.0, oz: 0.0 },
+    { ...makeSwimmer("minnow", 0.052, 2.4, false), phase: 0.68, speed: 0.36, rx: hw * 0.58, rz: hl * 0.63, wig: 11.0, y: -0.225, dir: 1, ox: 0.18, oz: -0.15 },
+    { ...makeSwimmer("minnow", 0.050, 2.4, false), phase: 0.84, speed: 0.36, rx: hw * 0.56, rz: hl * 0.66, wig: 10.0, y: -0.22, dir: 1, ox: -0.15, oz: 0.14 },
+    { ...makeSwimmer("minnow", 0.054, 2.4, false), phase: 3.2, speed: 0.33, rx: hw * 0.52, rz: hl * 0.72, wig: 10.2, y: -0.225, dir: -1, ox: 0.0, oz: 0.0 },
+    { ...makeSwimmer("minnow", 0.050, 2.4, false), phase: 3.38, speed: 0.33, rx: hw * 0.50, rz: hl * 0.70, wig: 10.8, y: -0.22, dir: -1, ox: -0.16, oz: -0.12 },
+    { ...makeSwimmer("minnow", 0.052, 2.4, false), phase: 3.55, speed: 0.33, rx: hw * 0.54, rz: hl * 0.68, wig: 10.4, y: -0.225, dir: -1, ox: 0.14, oz: 0.16 },
+  ];
+
+  const all = placed(swimmers.map((s) => s.holder), pond.at[0], pond.at[1], pond.turn || 0);
+  fScene.add(all);
+
+  let elapsed = 0;
+  const point = (s, t) => {
+    const a = s.phase + t * s.speed * s.dir;
+    const sinA = Math.sin(a), cosA = Math.cos(a);
+    const waist = 1 - 0.34 * Math.exp(-3.5 * sinA * sinA);
+    return [cosA * s.rx * waist + (s.ox || 0), sinA * s.rz + (s.oz || 0)];
+  };
+
+  function move(dt) {
+    elapsed += dt;
+    for (const s of swimmers) {
+      const [x1, z1] = point(s, elapsed);
+      const [x2, z2] = point(s, elapsed + 0.05);
+      s.holder.position.set(x1, s.y, z1);
+      s.holder.rotation.y = Math.atan2(x2 - x1, z2 - z1) + Math.sin(elapsed * s.wig + s.phase) * (s.tail ? 0.05 : 0.08);
+      if (s.tail) s.tail.rotation.y = Math.sin(elapsed * s.wig + s.phase) * 0.42;
+    }
+  }
+  move(0);
+
+  return {
+    scene: fScene,
+    all,
+    move,
+    dispose() {
+      all.traverse((o) => o.geometry?.dispose());
+      ownMats.forEach((m) => m.dispose());
+      ownMats.clear();
+    },
+  };
+}
+
   let middle = [0, 0], moved = false;
   function show(house, devices) {
     const plan = JSON.stringify(house), who = layoutKey(house, devices);
@@ -722,6 +801,19 @@ function buildPond({ at: [px, py], length = 13.5, width = 5.6, turn = 0 }) {
       if (!moved) { pet.move(0); moved = true; }
       labels.append(petName);
     }
+    if (house.pond) {
+      if (fish) fish.dispose();
+      fish = createPondFish(house.pond, look);
+      fish.all.position.set(house.pond.at[0] - middle[0], 0, house.pond.at[1] - middle[1]);
+      cancelAnimationFrame(fishFrame);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        fishFrame = requestAnimationFrame(swim);
+      }
+    } else if (fish) {
+      cancelAnimationFrame(fishFrame);
+      fish.dispose();
+      fish = null;
+    }
     redraw();
   }
 
@@ -750,6 +842,8 @@ function buildPond({ at: [px, py], length = 13.5, width = 5.6, turn = 0 }) {
       cancelAnimationFrame(petFrame);
       clearTimeout(petRest);
       if (pet) pet.dispose();
+      cancelAnimationFrame(fishFrame);
+      if (fish) fish.dispose();
       watch.disconnect();
       drop(home);
       drop(people);

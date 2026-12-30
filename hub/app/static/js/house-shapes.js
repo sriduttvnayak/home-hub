@@ -350,7 +350,7 @@ const SURFACES = {
   rugedge: { map: cloth("#e4dac6", 0.4), roughness: 1, bump: 0.025 },
   ceramic: { color: "#ffffff", roughness: 0.1, envMapIntensity: 1.2 },
   water: { color: "#9fdcf5", roughness: 0.04, envMapIntensity: 1.3 },
-  pondwater: { color: "#2b7a8c", roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.72, envMapIntensity: 1.5 },
+  pondwater: { color: "#2b7a8c", roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.68, depthWrite: false, envMapIntensity: 1.5 },
   pondbasin: { color: "#153a47", roughness: 0.9 },
   riverstone: { color: "#7d7a74", roughness: 0.85 },
   goldfish: { color: "#f97316", roughness: 0.25, emissive: "#ea580c", emissiveIntensity: 0.18 },
