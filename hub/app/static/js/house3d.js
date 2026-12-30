@@ -460,21 +460,54 @@ function buildPond({ at: [px, py], length = 13.5, width = 5.6, turn = 0 }) {
     stone.scale.z = 0.85 + rand() * 0.4;
     parts.push(stone);
   }
-  // Small rock cascade cluster on the far outer lobe
-  for (const [rx, rz, rr, ry] of [[hw * 0.55, -hl * 0.55, 0.65, -0.35], [hw * 0.72, -hl * 0.42, 0.48, -0.40], [hw * 0.42, -hl * 0.68, 0.45, -0.42]]) {
-    parts.push(ball(rr, "riverstone", rx, rz, ry, 0.65));
+  // Tiny rock waterfall on the north-west edge (closest to the plant in Guest b/r)
+  const wx = -hw * 0.42, wz = -hl * 0.82;
+  for (const [dx, dz, rr, ry, sq] of [
+    [-0.45, -0.35, 0.58, -0.22, 0.75],
+    [-0.15, -0.48, 0.52, -0.26, 0.7],
+    [-0.58, -0.05, 0.44, -0.32, 0.65],
+    [-0.08, -0.18, 0.36, -0.36, 0.55],
+  ]) {
+    parts.push(ball(rr, "riverstone", wx + dx, wz + dz, ry, sq));
   }
+  // Cascading water stream spilling off the rocks into a small white foam splash
+  parts.push(
+    box(0.55, 0.06, 0.55, "water", wx - 0.12, wz - 0.15, 0.12, 0.02, [0.42, -0.65, 0]),
+    box(0.46, 0.05, 0.52, "water", wx + 0.14, wz + 0.10, -0.06, 0.02, [0.68, -0.65, 0]),
+    tube(0.36, 0.42, 0.02, "foam", wx + 0.30, wz + 0.28, -0.195),
+    tube(0.18, 0.22, 0.025, "foam", wx + 0.24, wz + 0.22, -0.185),
+  );
   // Floating lily pads + one pink blossom
-  for (const [lx, lz, lr] of [[-hw * 0.22, hl * 0.35, 0.42], [-hw * 0.36, hl * 0.5, 0.32], [hw * 0.18, -hl * 0.15, 0.36], [hw * 0.26, hl * 0.48, 0.3]]) {
+  for (const [lx, lz, lr] of [[-hw * 0.22, hl * 0.35, 0.42], [-hw * 0.36, hl * 0.5, 0.32], [hw * 0.2, -hl * 0.12, 0.36], [hw * 0.26, hl * 0.48, 0.3]]) {
     parts.push(tube(lr, lr, 0.03, "leaf", lx, lz, -0.195));
   }
   parts.push(ball(0.14, "coral", -hw * 0.22, hl * 0.35, -0.17, 0.7));
-  // Subtle koi fish silhouettes just beneath the surface
-  for (const [kx, kz, ang, col] of [[0.1, hl * 0.15, 0.6, "coral"], [-0.35, -hl * 0.25, -0.8, "pillow"], [0.25, -hl * 0.45, 2.2, "coral"]]) {
-    const koi = ball(0.14, col, kx, kz, -0.26, 0.4);
-    koi.scale.z = 2.6;
-    koi.rotation.y = ang;
-    parts.push(koi);
+  // A few bright goldfish (body + small tail) just beneath the surface
+  for (const [kx, kz, ang, sc] of [
+    [0.18, hl * 0.16, 0.55, 1.0],
+    [-0.32, -hl * 0.22, -0.85, 0.9],
+    [0.28, -hl * 0.42, 2.1, 0.85],
+    [-0.08, hl * 0.56, -2.4, 0.95],
+  ]) {
+    const body = ball(0.11 * sc, "goldfish", kx, kz, -0.25, 0.45);
+    body.scale.z = 2.3;
+    body.rotation.y = ang;
+    const tail = box(0.03 * sc, 0.09 * sc, 0.14 * sc, "goldfish", kx - Math.sin(ang) * 0.24 * sc, kz - Math.cos(ang) * 0.24 * sc, -0.26, 0.01, [0, ang, 0]);
+    parts.push(body, tail);
+  }
+  // Small shoal of slender rosy red minnows
+  for (const [mx, mz, ang] of [
+    [-0.18, hl * 0.04, 0.4],
+    [-0.04, hl * 0.09, 0.52],
+    [-0.28, hl * 0.11, 0.35],
+    [0.35, -hl * 0.02, -1.1],
+    [0.44, -hl * 0.08, -1.0],
+    [0.12, -hl * 0.58, 1.4],
+  ]) {
+    const minnow = ball(0.055, "minnow", mx, mz, -0.24, 0.45);
+    minnow.scale.z = 2.4;
+    minnow.rotation.y = ang;
+    parts.push(minnow);
   }
   // Ornamental grass tufts along the outer rim
   for (const [gx, gz] of [[hw * 0.92, hl * 0.65], [hw * 0.95, -hl * 0.68], [hw * 0.75, 0.1]]) {
