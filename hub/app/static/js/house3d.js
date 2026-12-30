@@ -574,6 +574,7 @@ function createHouse(host, onPick) {
     redraw();
   });
   for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, () => { grip = null; });
+  canvas.addEventListener("webglcontextlost", (e) => e.preventDefault()); // required so iPadOS can restore the context
   canvas.addEventListener("webglcontextrestored", () => { sky.shadow.needsUpdate = true; redraw(); }); // iPadOS may drop it while in the background
   const watch = new ResizeObserver(redraw);
   watch.observe(host);

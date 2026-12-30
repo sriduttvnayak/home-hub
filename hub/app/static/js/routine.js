@@ -92,6 +92,7 @@ async function onResize(root) {
   try {
     await (loading = loading || load3d(root));
   } catch (err) {
+    loading = null; // allow retry on next open after a transient fetch error
     console.warn("3D pictures unavailable, showing emoji", err);
     return;
   }

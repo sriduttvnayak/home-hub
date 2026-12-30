@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -294,8 +295,6 @@ class CalendarService:
                 people_map.setdefault(src.owner, src.color)
                 try:
                     if src.type.lower() == "caldav":
-                        import asyncio
-
                         evs = await asyncio.to_thread(
                             _fetch_caldav_events, src, window_start, window_end, self.tz
                         )
@@ -305,7 +304,9 @@ class CalendarService:
                             url = "https://" + url[len("webcal://") :]
                         resp = await client.get(url)
                         resp.raise_for_status()
-                        evs = _parse_ics_bytes(resp.content, src, window_start, window_end, self.tz)
+                        evs = await asyncio.to_thread(
+                            _parse_ics_bytes, resp.content, src, window_start, window_end, self.tz
+                        )
                     source_events[key] = evs
                     raw_events.extend(evs)
                 except Exception as exc:

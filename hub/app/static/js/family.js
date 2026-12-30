@@ -334,7 +334,7 @@ function renderDays(board, events, numDays) {
     } else {
       dayEvents.forEach((ev) => {
         const card = document.createElement("div");
-        const colors = (ev.owners || []).map((o) => o.color);
+        const colors = (ev.owners || []).map((o) => escapeHtml(o.color));
         const barBg =
           colors.length > 1
             ? `linear-gradient(180deg, ${colors[0]}, ${colors[1]})`
@@ -345,7 +345,7 @@ function renderDays(board, events, numDays) {
           const ownerNames = (ev.owners || []).map((o) => o.name).join(", ");
           card.title = `All Day · ${ev.title}${ownerNames ? ` (${ownerNames})` : ""}`;
           const dotsHtml = (ev.owners || [])
-            .map((o) => `<span class="owner-dot-xs" style="background:${o.color}" title="${o.name}"></span>`)
+            .map((o) => `<span class="owner-dot-xs" style="background:${escapeHtml(o.color)}" title="${escapeHtml(o.name)}"></span>`)
             .join("");
           card.innerHTML = `
             <div class="event-bar" style="background:${barBg}"></div>
@@ -360,7 +360,7 @@ function renderDays(board, events, numDays) {
           const ownersHtml = (ev.owners || [])
             .map(
               (o) =>
-                `<span class="owner-tag" style="border:1px solid ${o.color}55;color:${o.color}">${o.name}</span>`
+                `<span class="owner-tag" style="border:1px solid ${escapeHtml(o.color)}55;color:${escapeHtml(o.color)}">${escapeHtml(o.name)}</span>`
             )
             .join("");
 

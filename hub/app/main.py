@@ -73,14 +73,21 @@ class ConnectionManager:
         return bool(self._connections - self._dark)
 
     async def broadcast(self, message: Dict[str, Any]) -> None:
-        dead: List[WebSocket] = []
-        for ws in list(self._connections):
+        conns = list(self._connections)
+        if not conns:
+            return
+
+        async def _send(ws: WebSocket) -> Optional[WebSocket]:
             try:
-                await ws.send_json(message)
+                await asyncio.wait_for(ws.send_json(message), timeout=5.0)
+                return None
             except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.disconnect(ws)
+                return ws
+
+        results = await asyncio.gather(*(_send(ws) for ws in conns))
+        for ws in results:
+            if ws is not None:
+                self.disconnect(ws)
 
 
 ws_manager = ConnectionManager()
@@ -286,10 +293,14 @@ async def _plug_loop() -> None:
 async def _stocks_loop() -> None:
     shown_state = None
     while True:
-        polled = True
+        polled = False
+        recheck_soon = False
         try:
             data = stocks_service.get_cached() or {}
-            polled = _should_poll_cloud(bool(data.get("synced_at_utc"))) and stocks_service.needs_refresh()
+            want_refresh = stocks_service.needs_refresh()
+            can_poll = _should_poll_cloud(bool(data.get("synced_at_utc")))
+            polled = can_poll and want_refresh
+            recheck_soon = want_refresh and not can_poll
             if polled:
                 data = await stocks_service.refresh()
             # Without a fetch, still tell dashboards when the label changes (e.g. After Hours -> Closed)
@@ -298,7 +309,7 @@ async def _stocks_loop() -> None:
                 await ws_manager.broadcast({"type": "stocks_update", "data": data})
         except Exception as exc:
             logger.warning("Stocks loop error: %s", exc)
-        await asyncio.sleep(_poll_delay(polled, settings.stocks_refresh_seconds))
+        await asyncio.sleep(_poll_delay(not recheck_soon, settings.stocks_refresh_seconds))
 
 
 async def _commute_loop() -> None:
@@ -671,10 +682,10 @@ async def api_pond_simulate(req: SimRequest) -> Dict[str, Any]:
     if mode in ("seed24h", "seed7d"):
         hours = 24 if mode == "seed24h" else 168
         step = 15 if mode == "seed24h" else 60
-        for row in generate_seed_series(hours=hours, interval_minutes=step):
-            db.insert_telemetry(row)
+        rows = generate_seed_series(hours=hours, interval_minutes=step)
         _, health = build_sim_payloads(mode="ok")
-        db.insert_health(health)
+        await asyncio.to_thread(db.insert_telemetry_batch, rows)
+        await asyncio.to_thread(db.insert_health, health)
     else:
         telemetry, health = build_sim_payloads(mode=mode)
         # Publish SIM payloads without retain so they never resurrect after container restarts

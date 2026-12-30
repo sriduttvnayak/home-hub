@@ -258,6 +258,7 @@ function bindEvents() {
       ]);
       if (dRes.ok) state.dyson = await dRes.json();
       if (wRes.ok) renderWinix(await wRes.json());
+      else if (state.dyson) renderDyson(state.dyson);
     } catch {
       setOnlineState(false);
     }

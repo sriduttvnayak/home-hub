@@ -214,7 +214,9 @@ class TestPollGating(unittest.TestCase):
     def test_closed_market_skips_fetching(self) -> None:
         svc = self._service({"synced_at_utc": "x"})
         svc.needs_refresh = lambda: False
-        self.assertEqual(self._run_loop("stocks", svc, [True, True])[0], 0)
+        count, sleeps = self._run_loop("stocks", svc, [True, True])
+        self.assertEqual(count, 0)
+        self.assertEqual(sleeps, [main.settings.stocks_refresh_seconds, main.settings.stocks_refresh_seconds])
 
     def test_skipped_poll_retries_soon_after_dashboard_connects(self) -> None:
         for name, cached in (
@@ -594,6 +596,9 @@ class TestStocksOnlyWhileMarketMoves(unittest.TestCase):
 
     def test_no_cache_or_edited_tickers_fetch_even_when_closed(self) -> None:
         self.assertTrue(self._needs(StocksService(self.cfg), 2026, 12, 26, 11, 0))
+        svc = self._synced(2026, 12, 26, 10, 0)
+        svc._latest["synced_at_utc"] = None
+        self.assertTrue(self._needs(svc, 2026, 12, 26, 11, 0))
         svc = self._synced(2026, 12, 26, 10, 0)
         Path(self.cfg.stocks_file).write_text("watchlist:\n  - {symbol: KO}\n", encoding="utf-8")
         self.assertTrue(self._needs(svc, 2026, 12, 26, 11, 0))

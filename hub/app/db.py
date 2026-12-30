@@ -159,6 +159,54 @@ class HubDatabase:
             "sensor_fault_flags": fault_flags,
         }
 
+    def insert_telemetry_batch(self, payloads: List[Dict[str, Any]]) -> int:
+        """Insert multiple telemetry rows in a single transaction."""
+        if not payloads:
+            return 0
+        received = _utc_now_iso()
+        rows = []
+        for payload in payloads:
+            ts_utc = str(payload.get("ts_utc") or received)
+            device_id = str(payload.get("device_id") or "pond-esp32-01")
+            sim_mode = 1 if payload.get("sim_mode") else 0
+            metrics = payload.get("metrics") or {}
+            alert_state = str(payload.get("alert_state") or "OK").upper()
+            fault_flags = payload.get("sensor_fault_flags") or []
+            if not isinstance(fault_flags, list):
+                fault_flags = [str(fault_flags)]
+            rows.append(
+                (
+                    ts_utc,
+                    received,
+                    device_id,
+                    sim_mode,
+                    metrics.get("ph"),
+                    metrics.get("tds_ppm"),
+                    metrics.get("turbidity_ntu"),
+                    metrics.get("water_temp_c"),
+                    alert_state,
+                    json.dumps(fault_flags),
+                    json.dumps(payload),
+                )
+            )
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.executemany(
+                    """
+                    INSERT INTO pond_telemetry (
+                        ts_utc, received_utc, device_id, sim_mode,
+                        ph, tds_ppm, turbidity_ntu, water_temp_c,
+                        alert_state, sensor_fault_flags_json, raw_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return len(rows)
+
     def insert_health(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         received = _utc_now_iso()
         ts_utc = str(payload.get("ts_utc") or received)
@@ -408,9 +456,14 @@ class HubDatabase:
                 dst.close()
                 src.close()
 
-        with raw_tmp.open("rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
-            f_out.writelines(f_in)
-        raw_tmp.unlink(missing_ok=True)
+        try:
+            with raw_tmp.open("rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
+                f_out.writelines(f_in)
+        except Exception:
+            gz_path.unlink(missing_ok=True)
+            raise
+        finally:
+            raw_tmp.unlink(missing_ok=True)
 
         # Prune backups older than keep_days
         cutoff = datetime.now(timezone.utc) - timedelta(days=keep_days)

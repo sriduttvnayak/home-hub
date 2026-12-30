@@ -100,8 +100,8 @@ def main() -> None:
 
     telemetry, health = build_sim_payloads(mode=args.mode)
     msgs = [
-        {"topic": "pond/telemetry", "payload": json.dumps(telemetry), "qos": 1, "retain": True},
-        {"topic": "pond/health", "payload": json.dumps(health), "qos": 1, "retain": True},
+        {"topic": "pond/telemetry", "payload": json.dumps(telemetry), "qos": 1, "retain": False},
+        {"topic": "pond/health", "payload": json.dumps(health), "qos": 1, "retain": False},
     ]
     publish.multiple(msgs, hostname=args.host, port=args.port)
     print(f"Published SIM ({args.mode}) telemetry & health to {args.host}:{args.port}")

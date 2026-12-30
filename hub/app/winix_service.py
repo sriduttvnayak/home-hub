@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -142,28 +143,50 @@ def _winix_mobile_rpc(endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
+_LOCALE_PATCHED = False
+
+
+def _ensure_safe_setlocale() -> None:
+    """python:3.12-slim only ships C/POSIX locale; warrant_lite calls locale.setlocale('en_US')."""
+    global _LOCALE_PATCHED
+    if _LOCALE_PATCHED:
+        return
+    import locale
+
+    orig_setlocale = locale.setlocale
+
+    def _safe_setlocale(category, loc=None):
+        try:
+            return orig_setlocale(category, loc)
+        except locale.Error:
+            return orig_setlocale(category, "C")
+
+    locale.setlocale = _safe_setlocale
+    _LOCALE_PATCHED = True
+
+
+def _write_private_json(target: Path, payload: Dict[str, Any]) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    os.replace(tmp, target)
+
+
 def _discover_winix_devices_sync(
     username: str,
     password: str,
     token_file: Path,
 ) -> List[Dict[str, Any]]:
     """Authenticate with Winix Cognito (2026 public client + v1.5.7 AES RPC) and list devices."""
-    import locale
     import boto3
     from botocore import UNSIGNED
     from botocore.client import Config
     from winix import WinixAccount, auth as winix_auth
 
-    # python:3.12-slim only ships C/POSIX locale; warrant_lite calls locale.setlocale('en_US')
-    _orig_setlocale = locale.setlocale
-
-    def _safe_setlocale(category, loc=None):
-        try:
-            return _orig_setlocale(category, loc)
-        except locale.Error:
-            return _orig_setlocale(category, "C")
-
-    locale.setlocale = _safe_setlocale
+    _ensure_safe_setlocale()
 
     # Winix rotated their Cognito app client on 2026-04-16 to a public client (no secret).
     winix_auth.COGNITO_APP_CLIENT_ID = WINIX_COGNITO_CLIENT_ID
@@ -196,17 +219,14 @@ def _discover_winix_devices_sync(
     if auth_resp is None:
         auth_resp = winix_auth.login(username, password)
 
-    token_file.parent.mkdir(parents=True, exist_ok=True)
-    token_file.write_text(
-        json.dumps(
-            {
-                "user_id": getattr(auth_resp, "user_id", ""),
-                "access_token": getattr(auth_resp, "access_token", ""),
-                "refresh_token": getattr(auth_resp, "refresh_token", ""),
-                "id_token": getattr(auth_resp, "id_token", ""),
-            }
-        ),
-        encoding="utf-8",
+    _write_private_json(
+        token_file,
+        {
+            "user_id": getattr(auth_resp, "user_id", ""),
+            "access_token": getattr(auth_resp, "access_token", ""),
+            "refresh_token": getattr(auth_resp, "refresh_token", ""),
+            "id_token": getattr(auth_resp, "id_token", ""),
+        },
     )
 
     access_token = auth_resp.access_token

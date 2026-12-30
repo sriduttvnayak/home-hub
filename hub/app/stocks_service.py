@@ -202,7 +202,13 @@ class StocksService:
         # Clock-based on purpose: at 9:30 the last trade is yesterday's, so compute_us_market_state() says Closed
         if _is_trading_day(ny) and _POLL_START <= ny.time() < _POLL_END:
             return True
-        synced = datetime.fromisoformat(self._latest["synced_at_utc"].replace("Z", "+00:00"))
+        synced_raw = (self._latest or {}).get("synced_at_utc")
+        if not synced_raw:
+            return True
+        try:
+            synced = datetime.fromisoformat(synced_raw.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return True
         if synced < _last_poll_end(ny):
             return True
         return not sync.get("complete") and ny - synced >= _INCOMPLETE_RETRY

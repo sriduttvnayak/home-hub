@@ -298,4 +298,5 @@ class DysonService:
             logger.warning("Dyson poll failed: %s", exc)
             prev = self.get_cached()
             prev["error"] = f"Dyson poll failed: {exc}"
+            self._latest = prev
             return prev

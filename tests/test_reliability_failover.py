@@ -192,6 +192,86 @@ class TestReliabilityAndFailover(unittest.TestCase):
         self.assertEqual(_age_seconds("2026-12-26T22:00:00Z", now), 0)
         self.assertEqual(_age_seconds("2026-12-26T19:55:00Z", now), 300)
 
+    def test_dyson_poll_error_persists_in_cached_state(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Settings(cache_dir=td, dyson_host="192.168.1.5", dyson_serial="SER123", dyson_credential="pass")
+            svc = DysonService(cfg)
+            with patch.object(svc._lan, "poll", side_effect=TimeoutError("no reply")):
+                res = asyncio.run(svc.refresh())
+            self.assertIn("no reply", res["error"])
+            self.assertIn("no reply", svc.get_cached()["error"])
+
+    def test_ws_broadcast_isolates_slow_socket_and_disconnects_it(self) -> None:
+        from app.main import ConnectionManager
+
+        class FakeWS:
+            def __init__(self, hang: bool = False) -> None:
+                self.hang = hang
+                self.sent = []
+
+            async def accept(self) -> None:
+                pass
+
+            async def send_json(self, msg: dict) -> None:
+                if self.hang:
+                    await asyncio.sleep(60)
+                self.sent.append(msg)
+
+        async def run() -> None:
+            mgr = ConnectionManager()
+            good, bad = FakeWS(), FakeWS(hang=True)
+            await mgr.connect(good)
+            await mgr.connect(bad)
+            orig_wait_for = asyncio.wait_for
+
+            async def short_wait(coro, timeout=None):
+                return await orig_wait_for(coro, 0.05)
+
+            with patch("app.main.asyncio.wait_for", side_effect=short_wait):
+                await mgr.broadcast({"type": "ping"})
+            self.assertEqual(good.sent, [{"type": "ping"}])
+            self.assertIn(good, mgr._connections)
+            self.assertNotIn(bad, mgr._connections)
+
+        asyncio.run(run())
+
+    def test_lennox_retrieve_401_breaks_immediately(self) -> None:
+        import httpx
+        from app.lennox_service import LennoxCloud
+
+        calls = {"retrieve": 0}
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            if "requestData" in str(req.url):
+                return httpx.Response(200, json={})
+            if "retrieve" in str(req.url):
+                calls["retrieve"] += 1
+                return httpx.Response(401, json={})
+            return httpx.Response(200, json={})
+
+        cloud = LennoxCloud("a@b.c", "pw", "mapp01", transport=httpx.MockTransport(handler), wait_s=0.0)
+        cloud._headers = {"authorization": "expired"}
+        cloud._system = "sys1"
+        with self.assertRaises(TimeoutError):
+            asyncio.run(cloud.read())
+        self.assertEqual(calls["retrieve"], 1)
+        self.assertEqual(cloud._headers, {})
+
+    def test_winix_locale_patch_is_idempotent_and_token_file_is_0600(self) -> None:
+        import locale
+        import stat
+        from app import winix_service
+
+        winix_service._ensure_safe_setlocale()
+        fn1 = locale.setlocale
+        winix_service._ensure_safe_setlocale()
+        self.assertIs(locale.setlocale, fn1)
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "winix_auth.json"
+            winix_service._write_private_json(p, {"access_token": "tok"})
+            self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o600)
+
 
 if __name__ == "__main__":
     unittest.main()

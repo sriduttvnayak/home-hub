@@ -54,11 +54,12 @@ function fmtEventTimeHtml(iso) {
 }
 
 function fmtRelativeAge(ageSeconds) {
-  if (ageSeconds == null) return "No data";
-  if (ageSeconds < 60) return `${ageSeconds}s ago`;
-  if (ageSeconds < 3600) return `${Math.floor(ageSeconds / 60)}m ago`;
-  const h = Math.floor(ageSeconds / 3600);
-  const m = Math.floor((ageSeconds % 3600) / 60);
+  if (ageSeconds == null || Number.isNaN(Number(ageSeconds))) return "No data";
+  const s = Math.max(0, Math.floor(Number(ageSeconds)));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
   return `${h}h ${m}m ago`;
 }
 

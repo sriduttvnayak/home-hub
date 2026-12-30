@@ -157,6 +157,7 @@ class LennoxCloud:
                     "direction": "Oldest-to-Newest", "messageCount": "10", "startTime": "1", "LongPollingTimeout": "0"})
                 if r.status_code in (401, 403):
                     self._headers = {}
+                    break
                 messages = r.json().get("messages") or [] if r.status_code == 200 else []
                 if messages and messages != last:
                     got, last = self._take(messages) or got, messages
