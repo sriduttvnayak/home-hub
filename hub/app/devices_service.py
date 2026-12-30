@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
-import yaml
 
 from .config import Settings
 from .lan_device import _read_arp
+from .safe_errors import safe_error
+from .yaml_cache import load_yaml_cached
 
 logger = logging.getLogger("hub.devices")
 
@@ -73,7 +74,7 @@ def load_house(path: str) -> Dict[str, Any]:
     """Read config/house.yaml: rooms, doors and, per MAC, the owner's name, group and room. Skips entries that make no sense."""
     empty: Dict[str, Any] = {"rooms": [], "doors": [], "windows": [], "glass_doors": [], "devices": {}}
     try:
-        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        raw = load_yaml_cached(path) or {}
         rooms = [
             {"id": str(r["id"]), "name": str(r.get("name") or ""), "kind": str(r.get("kind") or ""),
              "open": bool(r.get("open")), "rect": r["rect"],
@@ -215,8 +216,8 @@ class DevicesService:
             if not here:
                 raise RuntimeError("No devices answered")
         except Exception as exc:
-            logger.warning("Device scan failed: %s", exc)
-            self._latest = {**self._latest, "error": f"Device scan failed: {exc}"}
+            logger.warning("Device scan failed: %s", safe_error(exc))
+            self._latest = {**self._latest, "error": f"Device scan failed: {safe_error(exc)}"}
             return self.get_cached()
 
         google = [mac for mac in here if MAKERS.get(mac[:8], ("",))[0] == "Google"]

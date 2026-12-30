@@ -13,6 +13,7 @@ from getpass import getpass
 from .config import settings
 from .lennox_service import LennoxCloud, LennoxService, LoginRejected, new_app_id
 from .safe_errors import safe_error
+from .yaml_cache import write_private_json
 
 
 def main() -> None:
@@ -28,11 +29,7 @@ def main() -> None:
         sys.exit(f"{exc}. Nothing was saved. Check the email and password, then run this again.")
     except Exception as exc:
         sys.exit(f"That did not work: {type(exc).__name__}: {safe_error(exc)}. Nothing was saved.")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_suffix(".tmp")
-    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        json.dump({"email": email, "password": password, "app_id": app_id}, f)
-    os.replace(temp, target)
+    write_private_json(target, {"email": email, "password": password, "app_id": app_id})
     print(f"Saved. The thermostat reads {zone['temp_f']}°F. The dashboard shows it within a minute.")
     print(f"Its Wi-Fi address (MAC): {cloud.mac or 'not given by Lennox'}")
 

@@ -7,6 +7,23 @@ import { star } from "./routine-paper.js";
 const SHOW_MS = 2800;
 const FRAME_MS = 1000 / 30 - 2; // 30 a second is smooth enough here and halves the work on a 60 or 120 Hz iPad
 const MAX_PX = 1200; // a canvas without its stylesheet would otherwise grow with every resize
+const restCache = new Map(); // `${id}|${done}|${w}x${h}` -> offscreen resting canvas, reused across tab switches
+
+function cacheResting(key, src) {
+  if (!globalThis.document?.createElement) return;
+  try {
+    const snap = document.createElement("canvas");
+    snap.width = src.width;
+    snap.height = src.height;
+    const ctx = snap.getContext && snap.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(src, 0, 0);
+    if (restCache.size > 40) restCache.clear();
+    restCache.set(key, snap);
+  } catch {
+    /* ignore in headless test environments */
+  }
+}
 
 /** Soft studio light for the shiny parts to reflect: a pale room with a few glowing panels. */
 function studioReflections(renderer) {
@@ -24,6 +41,7 @@ function studioReflections(renderer) {
   const maker = new THREE.PMREMGenerator(renderer);
   const map = maker.fromScene(room, 0.03).texture;
   maker.dispose();
+  room.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
   return map;
 }
 
@@ -70,7 +88,7 @@ function buildScene() {
   key.shadow.radius = 6;
   const floor = buildFloor();
   const party = [...Array(10)].map((_, i) => star(1, ["#ffe066", "#ff8fc0", "#7dd3fc"][i % 3]));
-  scene.add(new THREE.HemisphereLight("#ffffff", "#a994c9", 0.45), key, rim, floor, ...party);
+  scene.add(new THREE.HemisphereLight("#fffaf2", "#9e8cb8", 0.52), key, rim, floor, ...party);
   return { scene, camera, party, floor };
 }
 
@@ -113,8 +131,9 @@ function createStage(art, makeRenderer = studioRenderer) {
   const { scene, camera, party, floor } = buildScene();
   if (renderer.isWebGLRenderer) {
     const light = () => { scene.environment = studioReflections(renderer); };
-    scene.environmentIntensity = 0.62;
+    scene.environmentIntensity = 0.72;
     light();
+    renderer.domElement.addEventListener("webglcontextlost", (e) => e.preventDefault());
     renderer.domElement.addEventListener("webglcontextrestored", light); // iPadOS may drop it while in the background
   }
   const models = {}, cards = new Map(), playing = new Map(), finished = new Set(), lastShow = {};
@@ -180,6 +199,7 @@ function createStage(art, makeRenderer = studioRenderer) {
     const pen = canvas.getContext("2d");
     pen.clearRect(0, 0, w, h);
     pen.drawImage(renderer.domElement, 0, 0);
+    if (p === 0 && !celebrate) cacheResting(`${id}|${finished.has(id) ? 1 : 0}|${w}x${h}`, renderer.domElement);
     if (card.onReady) card.onReady();
     card.onReady = null;
   }
@@ -241,9 +261,17 @@ function createStage(art, makeRenderer = studioRenderer) {
     resize() {
       waiting = [];
       const ratio = Math.min(2, globalThis.devicePixelRatio || 1);
-      cards.forEach(({ canvas }, id) => {
+      cards.forEach(({ canvas, onReady }, id) => {
         const w = Math.min(MAX_PX, Math.round(canvas.clientWidth * ratio)), h = Math.min(MAX_PX, Math.round(canvas.clientHeight * ratio));
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        const cached = restCache.get(`${id}|${finished.has(id) ? 1 : 0}|${w}x${h}`);
+        if (cached && w && h && !playing.has(id)) {
+          const pen = canvas.getContext("2d");
+          pen.clearRect(0, 0, w, h);
+          pen.drawImage(cached, 0, 0);
+          if (onReady) { onReady(); cards.get(id).onReady = null; }
+          return;
+        }
         if (!models[kindOf(id)]) waiting.push(id);
         else if (!playing.has(id)) draw(id, 0, false);
       });

@@ -202,8 +202,12 @@ function connectWebSocket() {
     }
   };
 
+  let darkPingTick = 0;
   const pingTimer = setInterval(() => {
-    if (ws.readyState === WebSocket.OPEN) ws.send("ping");
+    if (ws.readyState !== WebSocket.OPEN) return;
+    // Behind the black night screen, ping every 75s instead of 25s to cut overnight Wi-Fi radio wakeups
+    if (!isAwake() && ++darkPingTick % 3 !== 0) return;
+    ws.send("ping");
   }, 25000);
 
   ws.onclose = () => {

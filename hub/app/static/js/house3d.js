@@ -10,8 +10,9 @@ const TILES = { "hex-floor": "hextile", "gray-floor": "graytile", "stone-floor":
 const FLOORS = { bath: "bluetile", kitchen: "cream", garage: "concrete" }; // everything else has planks
 const SHARP = 32; // from this many on, the averaged picture alone is shown
 const LABEL = { vacuum: 3.4, thermostat: 5.2 }; // how high a name floats: these two share a wall
-const PASSES = 72; // pictures averaged into the finished one
-const SUN = 1.75, SKY = 2.5; // light from the side and from all around
+const PASSES = 84; // pictures averaged into the finished one
+const SUN = 2.2, SKY = 2.25; // warm key sunlight and cool skylight from all around
+let cachedSnap = null; // { key, url } of the last finished high-quality render, reused across tab switches for zero-GPU reopen
 
 /** Wall pieces as [left, top, right, bottom]: shared edges only once, with the doors cut out. */
 function wallPieces(rooms, doors) {
@@ -143,8 +144,12 @@ function darkroom(renderer) {
         gl_FragColor = vec4(c.rgb / max(c.a, 0.001), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        // Gentle architectural micro-contrast & color richness in the final print pass
+        float luma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 vivid = mix(vec3(luma), gl_FragColor.rgb, 1.07);
+        vec3 crisp = mix(vivid, vivid * vivid * (3.0 - 2.0 * vivid), 0.14);
         float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5; // hides steps in soft shadows
-        gl_FragColor = vec4((gl_FragColor.rgb + grain / 200.0) * c.a, c.a);
+        gl_FragColor = vec4(clamp(crisp + grain / 200.0, 0.0, 1.0) * c.a, c.a);
       }`,
     uniforms: { quick: { value: null }, fine: { value: null }, share: { value: 0 } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
   });
@@ -182,12 +187,15 @@ function createHouse(host, onPick) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.16;
+  renderer.toneMappingExposure = 1.12;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
+  const snapImg = document.createElement("img");
+  snapImg.alt = "";
+  snapImg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none;display:none;";
   const labels = document.createElement("div");
   labels.className = "house-labels";
-  host.replaceChildren(renderer.domElement, labels);
+  host.replaceChildren(renderer.domElement, snapImg, labels);
 
   const film = (samples) => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples });
   const quick = film(4), one = film(0), sum = film(0), room = darkroom(renderer);
@@ -199,28 +207,32 @@ function createHouse(host, onPick) {
     const light = new THREE.DirectionalLight(color, 0);
     light.castShadow = true;
     light.shadow.mapSize.set(2048, 2048);
-    light.shadow.normalBias = 0.06;
-    light.shadow.bias = -0.0004;
+    light.shadow.normalBias = 0.025;
+    light.shadow.bias = -0.00025;
     scene.add(light, light.target);
     return light;
   };
-  const sun = lamp("#fff0da"), sky = lamp("#f2f6ff");
-  const fill = new THREE.HemisphereLight("#ffffff", "#c9b8a4", 0.75), dome = new THREE.HemisphereLight("#f2f6ff", "#000000", SKY / 2);
+  const sun = lamp("#ffecd0"), sky = lamp("#dcebff");
+  const fill = new THREE.HemisphereLight("#f4f8ff", "#b89f82", 0.52), dome = new THREE.HemisphereLight("#e8f2ff", "#000000", SKY / 2);
   scene.add(fill, dome);
-  { // something for metal and ceramics to reflect
-    const studio = new THREE.Scene(), glow = (color, w, h, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+  { // HDR studio softboxes so chrome, brass, glass, ceramic, and polished wood catch crisp reflections
+    const studio = new THREE.Scene(), glow = (color, strength, w, h, x, y, z) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side: THREE.DoubleSide })
+      );
       m.position.set(x, y, z);
       m.lookAt(0, 0, 0);
       studio.add(m);
     };
-    studio.background = new THREE.Color("#6f747c");
-    glow("#ffffff", 9, 5, -6, 7, 4);
-    glow("#ffffff", 6, 6, 7, 6, -3);
-    glow("#3c3f45", 30, 30, 0, -6, 0);
+    studio.background = new THREE.Color("#525c6e");
+    glow("#fff4e0", 2.8, 10, 6, -7, 8, 5);
+    glow("#cfe4ff", 2.0, 9, 6, 8, 7, -4);
+    glow("#ffffff", 3.2, 4, 8, 0, 10, 2);
+    glow("#4a443c", 0.8, 30, 30, 0, -6, 0);
     const maker = new THREE.PMREMGenerator(renderer);
-    scene.environment = maker.fromScene(studio, 0.05).texture;
-    scene.environmentIntensity = 0.35;
+    scene.environment = maker.fromScene(studio, 0.04).texture;
+    scene.environmentIntensity = 0.52;
     maker.dispose();
     studio.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
   }
@@ -279,6 +291,17 @@ function createHouse(host, onPick) {
     camera.setViewOffset(w, h, ...shift, w, h);
   }
 
+  const snapKey = (w, h) => `${shown}|${w}x${h}|${turn.toFixed(3)}|${tilt.toFixed(3)}`;
+
+  function placeLabels(w, h) {
+    follow();
+    for (const { el, at } of tags) {
+      const p = at.clone().project(camera);
+      el.style.transform = `translate(-50%, -100%) translate(${(((p.x + 1) / 2) * w).toFixed(1)}px, ${(((1 - p.y) / 2) * h).toFixed(1)}px)`;
+      el.style.zIndex = String(Math.round((1 - p.z) * 1e5));
+    }
+  }
+
   function draw() {
     frame = 0;
     passes = 0;
@@ -293,6 +316,22 @@ function createHouse(host, onPick) {
     }
     for (const target of [quick, one, sum]) target.setSize(Math.floor(w * dots), Math.floor(h * dots));
     frameHouse(w, h);
+
+    // Reuse the cached finished render across tab switches: instant sharp display and zero GPU passes until dragged
+    const hasSnap = Boolean(cachedSnap && cachedSnap.key === snapKey(w, h));
+    if (hasSnap && !grip && !pet) {
+      snapImg.src = cachedSnap.url;
+      snapImg.style.display = "block";
+      placeLabels(w, h);
+      return;
+    }
+    if (hasSnap && !grip && pet) {
+      snapImg.src = cachedSnap.url;
+      snapImg.style.display = "block";
+    } else {
+      snapImg.style.display = "none";
+    }
+
     aim(sun, 0.8, turn - 1);
     aim(sky, 0.99, 0);
     look.size.value.set(one.width, one.height);
@@ -306,12 +345,7 @@ function createHouse(host, onPick) {
     renderer.render(scene, camera);
     if (pet) pet.scene.add(pet.all);
     room.print(quick, sum, 0);
-    follow();
-    for (const { el, at } of tags) {
-      const p = at.clone().project(camera);
-      el.style.transform = `translate(-50%, -100%) translate(${(((p.x + 1) / 2) * w).toFixed(1)}px, ${(((1 - p.y) / 2) * h).toFixed(1)}px)`;
-      el.style.zIndex = String(Math.round((1 - p.z) * 1e5));
-    }
+    placeLabels(w, h);
     pause = setTimeout(() => { frame = frame || requestAnimationFrame(refine); }, 90); // wait for the finger to rest
   }
 
@@ -368,6 +402,15 @@ function createHouse(host, onPick) {
       room.add(one, sum, n);
     }
     camera.setViewOffset(w, h, ...shift, w, h);
+    if (passes >= SHARP && snapImg.style.display !== "none") snapImg.style.display = "none";
+    if (passes === PASSES) {
+      room.print(quick, sum, 1);
+      try {
+        cachedSnap = { key: snapKey(w, h), url: renderer.domElement.toDataURL("image/png") };
+      } catch {
+        /* ignore canvas export errors in restricted environments */
+      }
+    }
     compose();
     if (passes < PASSES) frame = requestAnimationFrame(refine);
   }
@@ -511,7 +554,7 @@ function createHouse(host, onPick) {
     c.fillStyle = spot;
     c.fillRect(0, 0, s, s);
   });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: "#39455c", roughness: 1, envMapIntensity: 0, transparent: true, alphaMap: fade, depthWrite: false }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: "#273144", roughness: 1, envMapIntensity: 0, transparent: true, alphaMap: fade, depthWrite: false }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.52;
   ground.receiveShadow = true;
@@ -568,6 +611,7 @@ function createHouse(host, onPick) {
   canvas.addEventListener("pointerdown", (e) => { grip = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener("pointermove", (e) => {
     if (!grip) return;
+    if (snapImg.style.display !== "none") snapImg.style.display = "none";
     turn -= (e.clientX - grip[0]) * 0.008;
     tilt = Math.min(1.5, Math.max(0.45, tilt + (e.clientY - grip[1]) * 0.006));
     grip = [e.clientX, e.clientY];

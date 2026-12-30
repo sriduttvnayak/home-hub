@@ -26,6 +26,7 @@ from .devices_service import DevicesService
 from .dyson_service import DysonService
 from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from .pi_metrics import read_pi_metrics as _read_pi_metrics
+from .safe_errors import safe_error
 from .sim_publisher import build_sim_payloads, generate_seed_series
 from .routine_service import RoutineService
 from .shark_service import SharkService
@@ -170,7 +171,7 @@ async def _calendar_loop() -> None:
                 data = await calendar_service.refresh()
                 await ws_manager.broadcast({"type": "calendar_update", "data": data})
         except Exception as exc:
-            logger.warning("Calendar loop error: %s", exc)
+            logger.warning("Calendar loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled, settings.calendar_refresh_seconds))
 
 
@@ -184,7 +185,7 @@ async def _weather_loop() -> None:
                 data = await weather_service.refresh()
                 await ws_manager.broadcast({"type": "weather_update", "data": data})
         except Exception as exc:
-            logger.warning("Weather loop error: %s", exc)
+            logger.warning("Weather loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled, settings.weather_refresh_seconds))
 
 
@@ -203,7 +204,7 @@ async def _winix_loop() -> None:
                 data = await winix_service.refresh()
                 await ws_manager.broadcast({"type": "winix_update", "data": data})
         except Exception as exc:
-            logger.warning("Winix loop error: %s", exc)
+            logger.warning("Winix loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled, settings.winix_refresh_seconds))
 
 
@@ -217,7 +218,7 @@ async def _dyson_loop() -> None:
                 data = await dyson_service.refresh()
                 await ws_manager.broadcast({"type": "dyson_update", "data": data})
         except Exception as exc:
-            logger.warning("Dyson loop error: %s", exc)
+            logger.warning("Dyson loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled, settings.dyson_refresh_seconds))
 
 
@@ -231,7 +232,7 @@ async def _shark_loop() -> None:
                 data = await shark_service.refresh()
                 await ws_manager.broadcast({"type": "shark_update", "data": data})
         except Exception as exc:
-            logger.warning("Shark loop error: %s", exc)
+            logger.warning("Shark loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled, settings.shark_refresh_seconds))
 
 
@@ -252,7 +253,7 @@ async def _lennox_loop() -> None:
                     # The device list was read before Lennox answered, so add the thermostat now
                     await ws_manager.broadcast({"type": "devices_update", "data": await devices_service.refresh()})
         except Exception as exc:
-            logger.warning("Lennox loop error: %s", exc)
+            logger.warning("Lennox loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled and not retry_soon, settings.lennox_refresh_seconds))  # also picks up a new login soon
 
 
@@ -267,7 +268,7 @@ async def _devices_loop() -> None:
                 data = await devices_service.refresh()
                 await ws_manager.broadcast({"type": "devices_update", "data": data})
         except Exception as exc:
-            logger.warning("Devices loop error: %s", exc)
+            logger.warning("Devices loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled, settings.devices_refresh_seconds))
 
 
@@ -286,7 +287,7 @@ async def _plug_loop() -> None:
                 data = await wyze_service.refresh()
                 await ws_manager.broadcast({"type": "plug_update", "data": data})
         except Exception as exc:
-            logger.warning("Plug loop error: %s", exc)
+            logger.warning("Plug loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(polled, settings.wyze_refresh_seconds))
 
 
@@ -308,7 +309,7 @@ async def _stocks_loop() -> None:
                 shown_state = data.get("market_state")
                 await ws_manager.broadcast({"type": "stocks_update", "data": data})
         except Exception as exc:
-            logger.warning("Stocks loop error: %s", exc)
+            logger.warning("Stocks loop error: %s", safe_error(exc))
         await asyncio.sleep(_poll_delay(not recheck_soon, settings.stocks_refresh_seconds))
 
 
@@ -320,7 +321,7 @@ async def _commute_loop() -> None:
             data = await commute_service.refresh(force_live=False, source="auto")
             await ws_manager.broadcast({"type": "commute_update", "data": data})
     except Exception as exc:
-        logger.warning("Commute seed error: %s", exc)
+        logger.warning("Commute seed error: %s", safe_error(exc))
 
 
 async def _maintenance_loop() -> None:
@@ -332,7 +333,7 @@ async def _maintenance_loop() -> None:
 
     while True:
         try:
-            state = db.get_latest_pond_state(settings.pond_stale_minutes)
+            state = await asyncio.to_thread(db.get_latest_pond_state, settings.pond_stale_minutes)
             cur_status = state["effective_status"]
             if last_status is not None and cur_status != last_status:
                 await ws_manager.broadcast({"type": "pond_update", "data": state})
@@ -342,15 +343,15 @@ async def _maintenance_loop() -> None:
             today_key = now_local.date().isoformat()
             if last_day is not None and today_key != last_day:
                 # Finished to-dos drop off the board and the routine chart starts fresh at midnight
-                await ws_manager.broadcast({"type": "todo_update", "data": todo_service.get_all()})
-                await ws_manager.broadcast({"type": "routine_update", "data": routine_service.get_today()})
+                await ws_manager.broadcast({"type": "todo_update", "data": await asyncio.to_thread(todo_service.get_all)})
+                await ws_manager.broadcast({"type": "routine_update", "data": await asyncio.to_thread(routine_service.get_today)})
             last_day = today_key
             if now_local.hour == 2 and now_local.minute >= 30 and last_backup_day != today_key:
                 path = await asyncio.to_thread(db.backup_database, settings.backup_dir)
                 logger.info("Nightly SQLite backup written to %s", path)
                 last_backup_day = today_key
         except Exception as exc:
-            logger.warning("Maintenance loop error: %s", exc)
+            logger.warning("Maintenance loop error: %s", safe_error(exc))
         await asyncio.sleep(60)
 
 
@@ -380,12 +381,28 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title=settings.hub_name, lifespan=lifespan)
 
 
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "frame-src https://embed.windy.com; "
+    "connect-src 'self' ws: wss:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'self'"
+)
+ALLOWED_LOGO_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
+
+
 @app.middleware("http")
 async def _no_cache_static(request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Content-Security-Policy", CSP_POLICY)
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
     path = request.url.path
     if path.startswith("/static/vendor/") and response.status_code in (200, 304):
         # Third-party files live in versioned folders, so an iPad only ever downloads each one once
@@ -404,8 +421,15 @@ async def config_logo(filename: str):
     from fastapi import HTTPException
 
     safe_name = Path(filename).name
-    target = Path(settings.logos_dir) / safe_name
-    if not safe_name or safe_name != filename or not target.is_file():
+    logos_root = Path(settings.logos_dir).resolve()
+    target = (logos_root / safe_name).resolve()
+    if (
+        not safe_name
+        or safe_name != filename
+        or target.suffix.lower() not in ALLOWED_LOGO_EXTS
+        or not target.is_relative_to(logos_root)
+        or not target.is_file()
+    ):
         raise HTTPException(status_code=404, detail="Logo not found")
     return FileResponse(target)
 

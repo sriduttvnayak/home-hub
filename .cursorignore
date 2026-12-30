@@ -1,4 +1,4 @@
-# Exclude noise, runtime state, private configs, and binary assets from AI context
+# Exclude noise, runtime state, private configs, binary assets, and heavy procedural art from default AI context
 .env
 data/
 config/calendars.yaml
@@ -8,6 +8,9 @@ config/house.yaml
 config/logos/
 docs/screenshots/
 hub/app/static/vendor/
+hub/app/static/js/paper/
+hub/app/static/js/pictures/
+hub/app/static/js/scenes.js
 **/__pycache__/
 *.pyc
 .venv/

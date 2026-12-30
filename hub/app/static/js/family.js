@@ -26,9 +26,9 @@ function renderWeather(data) {
       strip.appendChild(slot);
     });
   }
-  // Re-render calendar headers & Around tab so both stay in sync with weather/AQI
+  // Re-render calendar headers; only redraw Around SVG charts when Around is actually visible
   if (state.calendar) renderCalendar(state.calendar);
-  renderAroundWeather(data);
+  if (state.activeTab === "around") renderAroundWeather(data);
 }
 
 /* ---------- Render Markets / Stock Tickers (Today 50/50 View) ---------- */
@@ -67,7 +67,7 @@ function buildTickerTile(t) {
   el.title = `${t.name} (${t.symbol}) · Prev Close ${t.prev_close}`;
   el.innerHTML = `
     <div class="ticker-top">
-      <span class="ticker-sym">${t.display}</span>
+      <span class="ticker-sym">${escapeHtml(t.display)}</span>
       <span class="ticker-chg ${cls}">${pctStr}</span>
     </div>
     <div class="ticker-mid">
@@ -140,7 +140,7 @@ function renderStocks(data) {
       const row = document.createElement("div");
       row.className = "rail-ticker-row";
       row.innerHTML = `
-        <span class="rail-ticker-sym">${t.display}</span>
+        <span class="rail-ticker-sym">${escapeHtml(t.display)}</span>
         <span class="rail-ticker-price">${priceStr}</span>
         <span class="rail-ticker-pct ${cls}">${sign}${t.change_pct.toFixed(2)}%</span>
       `;

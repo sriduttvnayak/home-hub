@@ -56,12 +56,14 @@ const planks = (colors) => () => picture(8, 1024, (c, s, rand) => {
         c.fillStyle = color;
         c.fillRect(wrap, r * h, length, h);
       }
-      grain(c, x, r * h, length, h, rand, 0.07);
-      c.fillStyle = "rgba(60,35,15,.38)";
-      for (const wrap of [x, x + s]) c.fillRect(wrap, r * h, 1.6, h);
+      grain(c, x, r * h, length, h, rand, 0.085);
+      c.fillStyle = "rgba(255,245,230,.12)";
+      for (const wrap of [x, x + s]) c.fillRect(wrap + 1.8, r * h + 1.5, length - 2, 1.5);
+      c.fillStyle = "rgba(50,28,10,.42)";
+      for (const wrap of [x, x + s]) c.fillRect(wrap, r * h, 1.8, h);
     }
-    c.fillStyle = "rgba(60,35,15,.3)";
-    c.fillRect(0, r * h, s, 1.5);
+    c.fillStyle = "rgba(50,28,10,.34)";
+    c.fillRect(0, r * h, s, 1.6);
   }
 });
 const tiles = (feet, across, colors, joint) => () => picture(feet, 512, (c, s, rand) => {
@@ -259,95 +261,104 @@ const ledger = () => picture(3, 512, (c, s, rand) => {
   }
 });
 
+const plaster = (color) => () => picture(4, 128, (c, s, rand) => {
+  c.fillStyle = color;
+  c.fillRect(0, 0, s, s);
+  for (let i = 0; i < 600; i++) {
+    c.fillStyle = shade(rand() < 0.5, 0.015 + rand() * 0.02);
+    c.fillRect(rand() * s, rand() * s, 2 + rand() * 4, 2 + rand() * 4);
+  }
+});
+
 const SURFACES = {
-  patchwork: { map: patchwork, roughness: 1 },
-  quilt: { map: cloth("#55555c", 0.9), roughness: 0.95 },
-  moss: { map: cloth("#4c5c4f"), roughness: 0.95 },
-  sage: { map: cloth("#7f9490"), roughness: 0.95 },
-  coral: { map: cloth("#d9705c"), roughness: 0.95 },
-  cherry: { map: cloth("#a92f2f"), roughness: 0.95 },
+  patchwork: { map: patchwork, roughness: 1, bump: 0.025 },
+  quilt: { map: cloth("#55555c", 0.9), roughness: 0.95, bump: 0.02 },
+  moss: { map: cloth("#4c5c4f"), roughness: 0.95, bump: 0.02 },
+  sage: { map: cloth("#7f9490"), roughness: 0.95, bump: 0.02 },
+  coral: { map: cloth("#d9705c"), roughness: 0.95, bump: 0.02 },
+  cherry: { map: cloth("#a92f2f"), roughness: 0.95, bump: 0.02 },
   pine: { color: "#2f5a3a", roughness: 0.85 },
   bulb: { color: "#ffe9b0", emissive: "#ffd27a", emissiveIntensity: 2.4 },
-  hextile: { map: hexagons(2, ["#33373d", "#2b2f35", "#3a3e45"], "#15171a"), roughness: 0.4 },
-  graytile: { map: tiles(4, 2, ["#d3d1ce", "#cbc9c6", "#dad8d5"], "#b3b0ac"), roughness: 0.3 },
-  stonetile: { map: slanted(tiles(7, 4, ["#d2cbbf", "#c6beb1", "#dad4c9", "#cdc4b5"], "#8f877b")), roughness: 0.4 },
-  brick: { map: tiles(2, 3, ["#eef0ee", "#e6e9e7", "#f4f5f3"], "#b9bdbb"), roughness: 0.2 },
+  hextile: { map: hexagons(2, ["#33373d", "#2b2f35", "#3a3e45"], "#15171a"), roughness: 0.36, bump: 0.04, envMapIntensity: 1.1 },
+  graytile: { map: tiles(4, 2, ["#d3d1ce", "#cbc9c6", "#dad8d5"], "#b3b0ac"), roughness: 0.28, bump: 0.035, envMapIntensity: 1.1 },
+  stonetile: { map: slanted(tiles(7, 4, ["#d2cbbf", "#c6beb1", "#dad4c9", "#cdc4b5"], "#8f877b")), roughness: 0.38, bump: 0.04 },
+  brick: { map: tiles(2, 3, ["#eef0ee", "#e6e9e7", "#f4f5f3"], "#b9bdbb"), roughness: 0.22, bump: 0.035, envMapIntensity: 1.1 },
   wallpaper: { map: floral("#46584c", ["#d9c89a", "#7f9684", "#93a894"], 2.2, 0.95, 6), roughness: 0.9 },
-  denim: { map: cloth("#34466f"), roughness: 0.95 },
-  haze: { map: cloth("#9fb0cc"), roughness: 0.95 },
-  teal: { map: cloth("#35565a", 0.4), roughness: 1 },
-  granite: { map: speckle("#cfcac2", ["#4a4643", "#8c857c", "#f3f0ea"]), roughness: 0.2 },
-  mocha: { color: "#2e2523", roughness: 0.4 },
-  honey: { map: wood("#9a5528"), roughness: 0.4 },
-  chestnut: { map: wood("#54382b", 0.2), roughness: 0.45 },
-  circles: { map: circles, roughness: 1 },
-  persian: { map: floral("#e6e0d2", ["#4a4240", "#8a7a70", "#2f2b2c"], 3, 0.6, 12), roughness: 1 },
-  sketch: { map: floral("#f3ede0", ["#b5aa9c", "#ded4c4", "#cbbfae"], 2.6, 0.4, 8), roughness: 0.95 },
-  graphite: { color: "#45454a", roughness: 0.55 },
-  bronze: { map: cloth("#8a6f4e"), roughness: 0.8 },
-  rose: { map: cloth("#dba093"), roughness: 0.9 },
-  stars: { map: floral("#27395f", ["#3d6b62", "#c9b48a", "#4c679c"], 2, 0.6, 6), roughness: 0.95 },
+  denim: { map: cloth("#34466f"), roughness: 0.95, bump: 0.02 },
+  haze: { map: cloth("#9fb0cc"), roughness: 0.95, bump: 0.02 },
+  teal: { map: cloth("#35565a", 0.4), roughness: 1, bump: 0.02 },
+  granite: { map: speckle("#cfcac2", ["#4a4643", "#8c857c", "#f3f0ea"]), roughness: 0.18, bump: 0.015, envMapIntensity: 1.2 },
+  mocha: { color: "#2e2523", roughness: 0.38 },
+  honey: { map: wood("#9a5528"), roughness: 0.38, bump: 0.02 },
+  chestnut: { map: wood("#54382b", 0.2), roughness: 0.42, bump: 0.02 },
+  circles: { map: circles, roughness: 1, bump: 0.015 },
+  persian: { map: floral("#e6e0d2", ["#4a4240", "#8a7a70", "#2f2b2c"], 3, 0.6, 12), roughness: 1, bump: 0.02 },
+  sketch: { map: floral("#f3ede0", ["#b5aa9c", "#ded4c4", "#cbbfae"], 2.6, 0.4, 8), roughness: 0.95, bump: 0.02 },
+  graphite: { color: "#45454a", roughness: 0.5 },
+  bronze: { map: cloth("#8a6f4e"), roughness: 0.8, bump: 0.02 },
+  rose: { map: cloth("#dba093"), roughness: 0.9, bump: 0.02 },
+  stars: { map: floral("#27395f", ["#3d6b62", "#c9b48a", "#4c679c"], 2, 0.6, 6), roughness: 0.95, bump: 0.02 },
   stripes: { map: () => picture(0.5, 64, (c, s) => { c.fillStyle = "#f2f0ec"; c.fillRect(0, 0, s, s); c.fillStyle = "#3a4256"; c.fillRect(0, 0, s, s * 0.45); }), roughness: 0.95 },
-  terracotta: { color: "#b07a63", roughness: 0.95 },
-  midnight: { color: "#262d38", roughness: 0.9 },
-  reeds: { map: reeds, roughness: 0.9 },
-  blockprint: { map: floral("#f0dccb", ["#c4674f", "#8f9d7c", "#d58a6e"], 2.4, 0.85, 10), roughness: 0.95 },
-  oriental: { map: floral("#ebe6dd", ["#a99a8d", "#cfc4b8", "#b9aba0"], 4, 0.55, 14), roughness: 1 },
-  fern: { map: cloth("#2c5a38"), roughness: 0.95 },
-  espresso: { map: wood("#3a231c", 0.2), roughness: 0.45 },
-  birch: { map: wood("#dcb98a"), roughness: 0.55 },
-  cartblue: { color: "#2f4d6e", roughness: 0.5 },
-  mottled: { map: mottled, roughness: 1 },
+  terracotta: { color: "#b07a63", roughness: 0.9 },
+  midnight: { color: "#262d38", roughness: 0.88 },
+  reeds: { map: reeds, roughness: 0.88, bump: 0.035 },
+  blockprint: { map: floral("#f0dccb", ["#c4674f", "#8f9d7c", "#d58a6e"], 2.4, 0.85, 10), roughness: 0.95, bump: 0.02 },
+  oriental: { map: floral("#ebe6dd", ["#a99a8d", "#cfc4b8", "#b9aba0"], 4, 0.55, 14), roughness: 1, bump: 0.02 },
+  fern: { map: cloth("#2c5a38"), roughness: 0.95, bump: 0.02 },
+  espresso: { map: wood("#3a231c", 0.2), roughness: 0.42, bump: 0.02 },
+  birch: { map: wood("#dcb98a"), roughness: 0.52, bump: 0.02 },
+  cartblue: { color: "#2f4d6e", roughness: 0.48 },
+  mottled: { map: mottled, roughness: 1, bump: 0.02 },
   space: { map: space, roughness: 0.8 },
-  ledger: { map: ledger, roughness: 0.85 },
+  ledger: { map: ledger, roughness: 0.85, bump: 0.04 },
   tentroof: { color: "#2c4fb3", roughness: 0.75 },
   forest: { color: "#46564a", roughness: 0.55 },
   forestdark: { color: "#35433a", roughness: 0.7 },
-  camel: { map: cloth("#a5683c"), roughness: 0.85 },
-  taupe: { map: cloth("#a39b90"), roughness: 0.95 },
-  biscuit: { map: cloth("#cbb48f", 0.8), roughness: 0.95 },
-  emerald: { map: cloth("#2f7a62"), roughness: 0.8 },
-  mat: { map: cloth("#3b3c40", 0.4), roughness: 1 },
-  wicker: { map: cloth("#c08a4a", 0.35), roughness: 0.8 },
-  art0: { map: landscape("#f3c9a0", "#fbe9cf", "#e2703a", ["#9db8b0", "#5d8a86", "#2f5559"]), roughness: 0.6 },
-  art1: { map: landscape("#9cc6de", "#f3efdf", "#fff6d8", ["#a9bf84", "#d9a441", "#7c5a35"]), roughness: 0.6 },
-  art2: { map: landscape("#38507d", "#e6a08c", "#ffe3b0", ["#7a5d86", "#4b3d68", "#271f3d"]), roughness: 0.6 },
-  wall: { color: "#f3f0ea", roughness: 0.95 },
-  trim: { color: "#ffffff", roughness: 0.6 },
-  plinth: { color: "#d9d6d0", roughness: 0.9 },
-  planks: { map: planks(["#c99e6c", "#c2955f", "#d0a878", "#bd8f5b", "#c79a66"]), roughness: 0.42 },
-  cream: { map: tiles(4, 4, ["#e9e2cd", "#e5ddc6", "#ece6d4"], "#cfc6ad"), roughness: 0.25 },
-  bluetile: { map: tiles(3, 6, ["#7f9fc6", "#7596bf", "#88a7cc"], "#c4d2e4"), roughness: 0.22 },
-  concrete: { map: speckle("#a3a5a8", ["#7c7f84", "#c9cbce"], 6), roughness: 0.75 },
-  oak: { map: wood("#c89a5c"), roughness: 0.5 },
-  walnut: { map: wood("#70482a", 0.2), roughness: 0.42 },
-  lacquer: { color: "#f6f4ef", roughness: 0.3 },
+  camel: { map: cloth("#a5683c"), roughness: 0.85, bump: 0.02 },
+  taupe: { map: cloth("#a39b90"), roughness: 0.95, bump: 0.02 },
+  biscuit: { map: cloth("#cbb48f", 0.8), roughness: 0.95, bump: 0.02 },
+  emerald: { map: cloth("#2f7a62"), roughness: 0.8, bump: 0.02 },
+  mat: { map: cloth("#3b3c40", 0.4), roughness: 1, bump: 0.025 },
+  wicker: { map: cloth("#c08a4a", 0.35), roughness: 0.8, bump: 0.03 },
+  art0: { map: landscape("#f3c9a0", "#fbe9cf", "#e2703a", ["#9db8b0", "#5d8a86", "#2f5559"]), roughness: 0.55 },
+  art1: { map: landscape("#9cc6de", "#f3efdf", "#fff6d8", ["#a9bf84", "#d9a441", "#7c5a35"]), roughness: 0.55 },
+  art2: { map: landscape("#38507d", "#e6a08c", "#ffe3b0", ["#7a5d86", "#4b3d68", "#271f3d"]), roughness: 0.55 },
+  wall: { map: plaster("#f3f0ea"), roughness: 0.94, bump: 0.01 },
+  trim: { color: "#ffffff", roughness: 0.52 },
+  plinth: { color: "#d4d0c8", roughness: 0.88 },
+  planks: { map: planks(["#c99e6c", "#c2955f", "#d0a878", "#bd8f5b", "#c79a66"]), roughness: 0.38, bump: 0.035, envMapIntensity: 1.05 },
+  cream: { map: tiles(4, 4, ["#e9e2cd", "#e5ddc6", "#ece6d4"], "#cfc6ad"), roughness: 0.24, bump: 0.03, envMapIntensity: 1.1 },
+  bluetile: { map: tiles(3, 6, ["#7f9fc6", "#7596bf", "#88a7cc"], "#c4d2e4"), roughness: 0.2, bump: 0.03, envMapIntensity: 1.15 },
+  concrete: { map: speckle("#a3a5a8", ["#7c7f84", "#c9cbce"], 6), roughness: 0.78, bump: 0.025 },
+  oak: { map: wood("#c89a5c"), roughness: 0.46, bump: 0.02 },
+  walnut: { map: wood("#70482a", 0.2), roughness: 0.38, bump: 0.02 },
+  lacquer: { color: "#f6f4ef", roughness: 0.26, envMapIntensity: 1.15 },
   greige: { color: "#cfc6b8", roughness: 0.45 },
-  marble: { map: speckle("#3b3d43", ["#6e727b", "#1f2024", "#8f939c"]), roughness: 0.16 },
-  quartz: { map: speckle("#efece6", ["#d5d0c6", "#ffffff"]), roughness: 0.2 },
-  stone: { map: speckle("#dcd6cb", ["#c2baac", "#f0ece4"], 2), roughness: 0.8 },
-  linen: { map: cloth("#f7f4ee"), roughness: 0.95 },
-  pillow: { map: cloth("#ffffff"), roughness: 0.95 },
-  navy: { map: cloth("#3f5f8f"), roughness: 0.95 },
-  sand: { map: cloth("#d9c6a5"), roughness: 0.95 },
-  wine: { map: cloth("#8c3b3a"), roughness: 0.95 },
-  sofa: { map: cloth("#8d99ad"), roughness: 0.95 },
-  sofaseat: { map: cloth("#a3aec0"), roughness: 0.95 },
-  mustard: { map: cloth("#e0a63c"), roughness: 0.95 },
-  charcoal: { map: cloth("#3a4150"), roughness: 0.9 },
-  rug: { map: cloth("#4c5c80", 0.4), roughness: 1 },
-  rugedge: { map: cloth("#e4dac6", 0.4), roughness: 1 },
-  ceramic: { color: "#ffffff", roughness: 0.12 },
-  water: { color: "#9fdcf5", roughness: 0.05 },
-  steel: { color: "#c3c8ce", roughness: 0.3, metalness: 0.75 },
-  chrome: { color: "#eef1f4", roughness: 0.12, metalness: 0.9 },
-  brass: { color: "#c9a04e", roughness: 0.3, metalness: 0.8 },
+  marble: { map: speckle("#3b3d43", ["#6e727b", "#1f2024", "#8f939c"]), roughness: 0.14, bump: 0.012, envMapIntensity: 1.25 },
+  quartz: { map: speckle("#efece6", ["#d5d0c6", "#ffffff"]), roughness: 0.18, bump: 0.01, envMapIntensity: 1.2 },
+  stone: { map: speckle("#dcd6cb", ["#c2baac", "#f0ece4"], 2), roughness: 0.8, bump: 0.03 },
+  linen: { map: cloth("#f7f4ee"), roughness: 0.95, bump: 0.02 },
+  pillow: { map: cloth("#ffffff"), roughness: 0.95, bump: 0.015 },
+  navy: { map: cloth("#3f5f8f"), roughness: 0.95, bump: 0.02 },
+  sand: { map: cloth("#d9c6a5"), roughness: 0.95, bump: 0.02 },
+  wine: { map: cloth("#8c3b3a"), roughness: 0.95, bump: 0.02 },
+  sofa: { map: cloth("#8d99ad"), roughness: 0.95, bump: 0.022 },
+  sofaseat: { map: cloth("#a3aec0"), roughness: 0.95, bump: 0.022 },
+  mustard: { map: cloth("#e0a63c"), roughness: 0.95, bump: 0.02 },
+  charcoal: { map: cloth("#3a4150"), roughness: 0.9, bump: 0.02 },
+  rug: { map: cloth("#4c5c80", 0.4), roughness: 1, bump: 0.025 },
+  rugedge: { map: cloth("#e4dac6", 0.4), roughness: 1, bump: 0.025 },
+  ceramic: { color: "#ffffff", roughness: 0.1, envMapIntensity: 1.2 },
+  water: { color: "#9fdcf5", roughness: 0.04, envMapIntensity: 1.3 },
+  steel: { color: "#c3c8ce", roughness: 0.28, metalness: 0.78, envMapIntensity: 1.35 },
+  chrome: { color: "#eef1f4", roughness: 0.1, metalness: 0.92, envMapIntensity: 1.4 },
+  brass: { color: "#c9a04e", roughness: 0.26, metalness: 0.82, envMapIntensity: 1.35 },
   black: { color: "#17191e", roughness: 0.35 },
-  gloss: { color: "#0c0e12", roughness: 0.08 },
+  gloss: { color: "#0c0e12", roughness: 0.08, envMapIntensity: 1.2 },
   screen: { color: "#17386b", roughness: 0.1, emissive: "#3c7ad6", emissiveIntensity: 0.7 },
   rubber: { color: "#1d1f23", roughness: 0.85 },
-  carpaint: { color: "#b3202c", roughness: 0.18, metalness: 0.25 },
-  leaf: { color: "#4d8b45", roughness: 0.7, side: THREE.DoubleSide },
+  carpaint: { color: "#b3202c", roughness: 0.16, metalness: 0.28, envMapIntensity: 1.35 },
+  leaf: { color: "#4d8b45", roughness: 0.68, side: THREE.DoubleSide },
   clay: { color: "#c8744d", roughness: 0.8 },
   soil: { color: "#4a3426", roughness: 1 },
   flame: { color: "#ffb13d", emissive: "#ff8a1f", emissiveIntensity: 2.2 },
@@ -357,19 +368,32 @@ const SURFACES = {
   shadelit: { color: "#ffe2a0", emissive: "#ffc65c", emissiveIntensity: 1.5 },
   ring: { color: "#34d399", emissive: "#34d399", emissiveIntensity: 0.8 },
   ringoff: { color: "#6b7280", roughness: 0.8 },
-  glass: { color: "#bfe4f7", roughness: 0.04, transparent: true, opacity: 0.3, depthWrite: false },
+  glass: { color: "#bfe4f7", roughness: 0.04, metalness: 0.15, transparent: true, opacity: 0.26, depthWrite: false, envMapIntensity: 1.4 },
 };
 const surfaces = new Map();
 /** A surface by its name above, or a plain color such as "#ff8800". */
 function surface(name) {
   if (!surfaces.has(name)) {
-    const { map, ...look } = SURFACES[name] || { color: name, roughness: 0.6 };
-    surfaces.set(name, new THREE.MeshStandardMaterial({ ...look, ...(map && { map: map() }) }));
+    const { map, bump, ...look } = SURFACES[name] || { color: name, roughness: 0.6 };
+    const tex = map ? map() : null;
+    // Reuse the procedural texture as a bumpMap (zero extra GPU memory) for tactile wood/tile/fabric depth
+    surfaces.set(
+      name,
+      new THREE.MeshStandardMaterial({
+        ...look,
+        ...(tex && { map: tex }),
+        ...(tex && bump && { bumpMap: tex, bumpScale: bump }),
+      })
+    );
   }
   return surfaces.get(name);
 }
 function dropSurfaces() {
-  surfaces.forEach((m) => { m.map?.dispose(); m.dispose(); });
+  surfaces.forEach((m) => {
+    if (m.bumpMap && m.bumpMap !== m.map) m.bumpMap.dispose();
+    m.map?.dispose();
+    m.dispose();
+  });
   surfaces.clear();
 }
 

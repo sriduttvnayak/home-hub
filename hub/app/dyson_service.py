@@ -14,6 +14,7 @@ import paho.mqtt.client as mqtt
 
 from .config import Settings
 from .lan_device import MQTT_PORT, LanDevice
+from .safe_errors import safe_error
 
 logger = logging.getLogger("hub.dyson")
 
@@ -295,8 +296,9 @@ class DysonService:
                 pass
             return payload
         except Exception as exc:
-            logger.warning("Dyson poll failed: %s", exc)
+            err_txt = safe_error(exc)
+            logger.warning("Dyson poll failed: %s", err_txt)
             prev = self.get_cached()
-            prev["error"] = f"Dyson poll failed: {exc}"
+            prev["error"] = f"Dyson poll failed: {err_txt}"
             self._latest = prev
             return prev

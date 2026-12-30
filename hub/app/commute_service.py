@@ -9,10 +9,10 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
 import httpx
-import yaml
 
 from .config import Settings
 from .safe_errors import safe_error
+from .yaml_cache import load_yaml_cached
 
 logger = logging.getLogger("hub.commute")
 
@@ -134,7 +134,7 @@ class CommuteService:
         if not path.exists():
             return None
         try:
-            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            raw = load_yaml_cached(path) or {}
             if isinstance(raw, dict) and raw.get("origin") and raw.get("destinations"):
                 return raw
         except Exception as exc:

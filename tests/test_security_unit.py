@@ -26,11 +26,74 @@ from app.mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 class TestSecurityAndInputValidation(unittest.TestCase):
     def test_security_headers_present(self) -> None:
         client = TestClient(app)
-        resp = client.get("/api/health")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.headers.get("x-content-type-options"), "nosniff")
-        self.assertEqual(resp.headers.get("referrer-policy"), "no-referrer")
-        self.assertEqual(resp.headers.get("x-frame-options"), "SAMEORIGIN")
+        for path in ("/", "/todo", "/api/health"):
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.headers.get("x-content-type-options"), "nosniff")
+            self.assertEqual(resp.headers.get("referrer-policy"), "no-referrer")
+            self.assertEqual(resp.headers.get("x-frame-options"), "SAMEORIGIN")
+            csp = resp.headers.get("content-security-policy", "")
+            self.assertIn("script-src 'self'", csp)
+            self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
+            self.assertIn("object-src 'none'", csp)
+            self.assertIn("camera=()", resp.headers.get("permissions-policy", ""))
+
+    def test_no_inline_scripts_in_html(self) -> None:
+        import re
+
+        for html_name in ("index.html", "todo.html"):
+            html = (HUB_DIR / "app" / "static" / html_name).read_text(encoding="utf-8")
+            # Every <script> tag must have a src= attribute (required by strict script-src 'self')
+            for tag in re.findall(r"<script\b[^>]*>", html, re.IGNORECASE):
+                self.assertIn("src=", tag, f"Inline script found in {html_name}: {tag}")
+
+    def test_config_logos_blocks_symlinks_and_non_images(self) -> None:
+        client = TestClient(app)
+        with tempfile.TemporaryDirectory() as td:
+            logos = Path(td) / "logos"
+            logos.mkdir()
+            secret = Path(td) / "secret.png"
+            secret.write_bytes(b"SECRET")
+            (logos / "escape.png").symlink_to(secret)
+            (logos / "notes.txt").write_text("not an image", encoding="utf-8")
+            (logos / "ok.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            with patch.object(app_settings, "logos_dir", str(logos)):
+                self.assertEqual(client.get("/config-logos/escape.png").status_code, 404)
+                self.assertEqual(client.get("/config-logos/notes.txt").status_code, 404)
+                self.assertEqual(client.get("/config-logos/ok.png").status_code, 200)
+
+    def test_safe_error_redacts_tokens_passwords_and_urls(self) -> None:
+        from app.safe_errors import redact_urls, safe_error
+
+        raw = "Failed calling https://user:pw@example.com/cal.ics?key=abc Bearer eyJhbGciOiJIUzI1NiJ9 api_key=SECRET123 password='my_pw'"
+        cleaned = redact_urls(raw)
+        for secret in ("user:pw", "cal.ics", "eyJhbGciOiJIUzI1NiJ9", "SECRET123", "my_pw"):
+            self.assertNotIn(secret, cleaned)
+        self.assertNotIn("SECRET_TOK", safe_error(RuntimeError("access_token=SECRET_TOK")))
+
+    def test_yaml_cache_reuses_unchanged_and_isolates_copies(self) -> None:
+        import stat
+        import yaml
+        from app.yaml_cache import load_yaml_cached, write_private_json
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "test.yaml"
+            cfg.write_text("items:\n  - name: a\n", encoding="utf-8")
+            with patch.object(yaml, "safe_load", wraps=yaml.safe_load) as spy:
+                first = load_yaml_cached(cfg)
+                first["items"].append({"name": "mutated"})
+                second = load_yaml_cached(cfg)
+                self.assertEqual(spy.call_count, 1)
+                self.assertEqual(second, {"items": [{"name": "a"}]})
+                cfg.write_text("items:\n  - name: b\n  - name: c\n", encoding="utf-8")
+                third = load_yaml_cached(cfg)
+                self.assertEqual(spy.call_count, 2)
+                self.assertEqual(len(third["items"]), 2)
+
+            secret_json = Path(td) / "auth.json"
+            write_private_json(secret_json, {"token": "abc"})
+            self.assertEqual(stat.S_IMODE(secret_json.stat().st_mode), 0o600)
+            self.assertFalse(secret_json.with_suffix(".json.tmp").exists())
 
     def test_path_traversal_blocked_on_static_and_logos(self) -> None:
         client = TestClient(app)
@@ -107,8 +170,14 @@ class TestSecurityAndInputValidation(unittest.TestCase):
 
     def test_frontend_escapes_owner_chip_and_silences_httpx(self) -> None:
         family_js = (HUB_DIR / "app" / "static" / "js" / "family.js").read_text(encoding="utf-8")
+        around_js = (HUB_DIR / "app" / "static" / "js" / "around.js").read_text(encoding="utf-8")
+        ops_js = (HUB_DIR / "app" / "static" / "js" / "ops.js").read_text(encoding="utf-8")
         self.assertIn("escapeHtml(p.name)", family_js)
         self.assertIn("escapeHtml(p.color)", family_js)
+        self.assertIn("escapeHtml(t.display)", family_js)
+        self.assertIn("escapeHtml(o.name)", family_js)
+        self.assertIn("_safeLogoUrl", around_js)
+        self.assertIn("escapeHtml(d.air_quality)", ops_js)
         self.assertGreaterEqual(logging.getLogger("httpx").level, logging.WARNING)
 
 

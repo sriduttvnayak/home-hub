@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .config import Settings
+from .safe_errors import safe_error
+from .yaml_cache import write_private_json
 
 logger = logging.getLogger("hub.wyze")
 
@@ -165,15 +167,8 @@ class WyzePlugService:
         return None
 
     def _save_session(self, token: str) -> None:
-        tmp = self.session_file.with_suffix(".tmp")
         try:
-            self.session_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp.unlink(missing_ok=True)
-            # Created owner-only from the start, then swapped in whole
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"account": self._account_key(), "access_token": token}, f)
-            os.replace(tmp, self.session_file)
+            write_private_json(self.session_file, {"account": self._account_key(), "access_token": token})
         except OSError as exc:
             logger.warning("Could not save Wyze session (%s); restarts will log in again", type(exc).__name__)
 
@@ -368,14 +363,15 @@ class WyzePlugService:
                     self._state["battery_pct"] = max(0, min(100, int(battery_pct)))
                 logger.info("Wyze plug '%s' turned %s (%s)", res["plug_name"], "ON" if turn_on else "OFF", source)
             except Exception as exc:
+                err_txt = safe_error(exc)
                 if is_auth_or_expiry_error(exc):
                     self._state["auth_expired"] = True
-                    msg = f"Wyze API key expired or rejected ({exc}) — regenerate key at developer-api-console.wyze.com"
+                    msg = f"Wyze API key expired or rejected ({err_txt}) — regenerate key at developer-api-console.wyze.com"
                     logger.warning("%s", msg)
                     self._state["error"] = msg
                 else:
-                    logger.warning("Wyze plug control failed: %s", exc)
-                    self._state["error"] = str(exc) or type(exc).__name__
+                    logger.warning("Wyze plug control failed: %s", err_txt)
+                    self._state["error"] = err_txt
             return self.get_cached()
 
     async def refresh(self) -> Dict[str, Any]:
@@ -396,12 +392,13 @@ class WyzePlugService:
                     }
                 )
             except Exception as exc:
+                err_txt = safe_error(exc)
                 if is_auth_or_expiry_error(exc):
                     self._state["auth_expired"] = True
-                    msg = f"Wyze API key expired or rejected ({exc}) — regenerate key at developer-api-console.wyze.com"
+                    msg = f"Wyze API key expired or rejected ({err_txt}) — regenerate key at developer-api-console.wyze.com"
                     logger.warning("%s", msg)
                     self._state["error"] = msg
                 else:
-                    logger.warning("Wyze plug status refresh failed: %s", exc)
-                    self._state["error"] = str(exc) or type(exc).__name__
+                    logger.warning("Wyze plug status refresh failed: %s", err_txt)
+                    self._state["error"] = err_txt
             return self.get_cached()

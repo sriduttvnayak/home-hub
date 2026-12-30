@@ -14,20 +14,6 @@
   <h1>Family To-Dos</h1>
   <div id="todo-status" class="todo-empty">Loading…</div>
   <div id="todo-board" class="todo-board"></div>
-  <script type="module">
-    import { renderTodos, applyThemes } from "/static/js/todo.js";
-    const status = document.getElementById("todo-status");
-    async function load() {
-      try {
-        renderTodos(document.getElementById("todo-board"), await (await fetch("/api/todos", { cache: "no-store" })).json());
-        status.textContent = "";
-      } catch {
-        status.textContent = "Can't reach the hub. Are you on the home Wi-Fi?";
-      }
-    }
-    load();
-    setInterval(() => applyThemes(document.getElementById("todo-board")), 60000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-  </script>
+  <script type="module" src="/static/js/todo-page.js"></script>
 </body>
 </html>

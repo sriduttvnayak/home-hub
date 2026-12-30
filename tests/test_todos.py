@@ -95,7 +95,8 @@ class TestTodoApi(TodoCase):
             bad = client.post("/api/todos", json={"owner": "Zed", "title": "x"})
             self.assertEqual((bad.status_code, bad.json()["result"]), (422, "failed"))
             self.assertEqual(broadcast.await_count, 3)
-        self.assertIn("todo.js", client.get("/todo").text)
+        self.assertIn("todo-page.js", client.get("/todo").text)
+        self.assertIn("todo.js", client.get("/static/js/todo-page.js").text)
 
 
 _DOM = """

@@ -9,9 +9,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import httpx
-import yaml
 
 from .config import Settings
+from .safe_errors import safe_error
+from .yaml_cache import load_yaml_cached
 
 logger = logging.getLogger("hub.stocks")
 
@@ -144,7 +145,7 @@ async def _fetch_one_quote(
             "sparkline": raw_closes,
         }
     except Exception as exc:
-        logger.warning("Quote fetch failed for %s: %s", symbol, exc)
+        logger.warning("Quote fetch failed for %s: %s", symbol, safe_error(exc))
         return None
 
 
@@ -171,7 +172,7 @@ class StocksService:
         path = Path(self.settings.stocks_file)
         if path.exists():
             try:
-                raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+                raw = load_yaml_cached(path) or {}
                 if isinstance(raw, dict):
                     def _parse(items: Any, fallback: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
                         if not isinstance(items, list) or not items:

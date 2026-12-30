@@ -116,7 +116,7 @@ function renderAroundWeather(data) {
       const topRight =
         d.precip_pct >= 20
           ? `<span class="around-fc-rain">${d.precip_pct}%</span>`
-          : `<span class="around-fc-dry">${d.label}</span>`;
+          : `<span class="around-fc-dry">${escapeHtml(d.label)}</span>`;
 
       const card = document.createElement("div");
       card.className = `around-fc-card ${idx === 0 ? "is-today" : ""}`;
@@ -189,12 +189,22 @@ function renderAroundWeather(data) {
   }
 }
 
+function _safeLogoUrl(url) {
+  if (typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (trimmed.startsWith("/config-logos/") || trimmed.startsWith("/static/") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return "";
+}
+
 function commuteTileTheme(route) {
   const defaultPin =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>';
-  const isPhoto = Boolean(route.logo_url);
-  const visual = route.logo_url
-    ? `<img src="${escapeHtml(route.logo_url)}" alt="${escapeHtml(route.name || "")}" />`
+  const safeUrl = _safeLogoUrl(route.logo_url);
+  const isPhoto = Boolean(safeUrl);
+  const visual = safeUrl
+    ? `<img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(route.name || "")}" />`
     : route.logo_svg || defaultPin;
   return {
     bg: route.bg || "var(--surface-2)",
@@ -241,10 +251,10 @@ function renderCommute(data) {
         ? ` traffic-${r.traffic}`
         : "";
     const trafficDot = r.live_traffic
-      ? `<span class="commute-traffic-dot${trafficCls}" aria-label="Live traffic: ${r.traffic || "clear"}"></span>`
+      ? `<span class="commute-traffic-dot${trafficCls}" aria-label="Live traffic: ${escapeHtml(r.traffic || "clear")}"></span>`
       : "";
     tile.innerHTML = `
-      <div class="commute-bg-logo ${theme.isPhoto ? "is-photo" : ""}" style="color:${theme.color}">${theme.svg}</div>
+      <div class="commute-bg-logo ${theme.isPhoto ? "is-photo" : ""}" style="color:${escapeHtml(theme.color)}">${theme.svg}</div>
       <div class="commute-tile-time">
         ${trafficDot}
         <span class="commute-min-num${trafficCls}">${num}</span>

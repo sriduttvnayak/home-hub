@@ -12,12 +12,12 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Lennox thermostat in the top bar (temperature bar, humidity drop), Wyze plug controls, Pond state + inline SVG charts |
 | `devices.js` | Ops-Center: the Home Devices / House / Pond Sensor switch, and the device list grouped by type |
-| `house3d.js` | The 3D house from `config/house.yaml` with the placed devices: walls, light, camera. Loaded when first opened; after a change or a drag it averages 72 pictures (about a second) for soft shadows, then stops drawing |
-| `house-shapes.js`, `house-furniture.js` | Its surfaces and rounded shapes; its furniture and device models |
+| `house3d.js` | The 3D house from `config/house.yaml` with placed devices: walls, HDR studio reflections, lighting, camera. Loaded when first opened; averages 84 pictures (~1.4 s) for soft shadows, caches the finished snapshot across tab switches for zero-GPU re-open, and disposes WebGL on exit/Night Mode |
+| `house-shapes.js`, `house-furniture.js` | Procedural surfaces (reused as zero-VRAM bump maps) and rounded shapes; furniture and device models |
 | `house-pet.js` | The dog named by `pet` in `house.yaml`: finds his way around the furniture, walks 2–3 rooms, naps 35–75 s in his bed. Drawn over the finished picture; nothing is drawn while he sleeps |
-| `todo.js` | Family to-do quadrant; standalone, shared by the Today and Tasks views and the phone page `todo.html` (`/todo`) |
+| `todo.js`, `todo-page.js` | Family to-do quadrant (`todo.js`) + standalone bootstrap (`todo-page.js`) for `/todo` (zero inline scripts for strict CSP) |
 | `routine.js` | Tap-to-finish routine chart on the personal page; loads the 3D pictures when first opened, emoji from `routine_service.py` until then |
-| `routine3d.js` | Draws every card from one hidden WebGL canvas; animates only for ~3 s on opening the page or finishing a step, which picks one of six shows at random; shadows, reflections and camera |
+| `routine3d.js` | Draws every card from one hidden WebGL canvas and caches resting card bitmaps across tab switches; animates only for ~3 s on opening or finishing a step |
 | `routine-bake.js` | Fuses the still parts of each model so it draws in about a third of the calls |
 | `routine-models.js` | Picks the picture style: `STYLE` is `paper`, or `lowpoly`, which also steps in by itself when a paper picture fails |
 | `routine-basics.js` | Palette, timing and grouping shared by both styles |

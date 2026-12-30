@@ -1,3 +1,8 @@
-# Keeps the minified three.js build out of ripgrep-based searches, which most coding agents use.
-# To search it on purpose: rg --no-ignore <text> hub/app/static/vendor
+# Keeps minified vendor libs, procedural 3D art, runtime data, and binary assets out of default ripgrep searches.
+# To search skipped folders on purpose: rg --no-ignore <text> <path>
 vendor/
+hub/app/static/js/paper/
+hub/app/static/js/pictures/
+docs/screenshots/
+data/
+.venv/

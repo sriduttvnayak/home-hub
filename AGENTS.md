@@ -37,16 +37,17 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 
 ## Rules & Invariants
 
-- **Privacy:** Never commit `.env`, `data/`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/house.yaml`, `config/logos/`, or `hub/app/private_keys/`. The repo is public: `scripts/check-keys.py` blocks keys before each commit (turn it on in a new clone with `git config core.hooksPath .githooks`) and in CI.
+- **Privacy & Security:** Never commit `.env`, `data/`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/house.yaml`, `config/logos/`, `hub/app/private_keys/`, or runtime auth/session JSON files. `scripts/check-keys.py` enforces this before commit and in CI. Keep strict CSP (`script-src 'self'`, zero inline `<script>` tags), always log/return upstream errors via `safe_error(exc)`, and write secret/session files via `yaml_cache.write_private_json()` (`0o600` atomic).
 - **Zero CDN / Zero build step:** Keep frontend as native ES modules + plain CSS served directly by FastAPI.
-- **iPad power budget:** No infinite CSS animations, no auto-playing Windy iframe (`play=1`), unload Windy when hidden, minute-aligned clock tick.
-- **API budget:** Cloud and device loops pause during Night Mode (10 PM–6 AM), behind the black screen, or with zero WebSocket clients. Commute uses on-demand refresh (15m TTL), 7d OSRM cache, and per-route `live_traffic_schedule` (manual refresh forces live with 60s cooldown).
-- **Logging:** Keep `httpx` logger at `WARNING`+ so private `.ics` URLs never leak in logs.
+- **iPad power budget:** No infinite CSS animations, no auto-playing Windy iframe (`play=1`), unload Windy when hidden, minute-aligned clock tick, 75s WS pings behind the black screen, skip hidden Around SVG redraws, and reuse cached 3D snapshots (`house3d.js` `cachedSnap`, `routine3d.js` `restCache`) while disposing WebGL on exit/Night Mode.
+- **Pi 5 power & SD-card budget:** Cloud and device loops pause during Night Mode (10 PM–6 AM), behind the black screen, or with zero WebSocket clients. Use `yaml_cache.load_yaml_cached()` for YAML configs (mtime-cached, no repeated disk reads). Commute uses on-demand refresh (15m TTL), 7d OSRM cache, and per-route `live_traffic_schedule` (manual refresh forces live with 60s cooldown).
+- **Logging:** Keep `httpx` logger at `WARNING`+ and pass exceptions through `safe_error(exc)` so private `.ics` URLs, tokens, and API keys never leak in logs.
 - **Deploy vs Push:** Deploy to `piger.local` once per finished batch of edits, not after each one; batch `git push` to 1–3×/day max.
 
 ## Keeping AI Sessions Cheap
 
-- Never search `hub/app/static/vendor/` (minified; one match can return 700 KB). `rg` skips it through `.ignore`; with `grep -r` add `--exclude-dir=vendor`.
-- Read one slice: its README row, its module, its tests. Editing a 3D picture needs only `js/paper/<step>.js` and `js/routine-paper.js`.
+- Never search `hub/app/static/vendor/` (minified; one match can return 700 KB) or `paper/`/`pictures/` unless editing 3D routine art. `.ignore` and `.cursorignore` skip them automatically; with `grep -r` add `--exclude-dir=vendor`.
+- Read one slice: its README row, its module, its tests. Do not read all of `main.py` (750 lines) when changing a single service or route—use targeted line ranges.
+- Shared helpers live in `safe_errors.py` (error redaction) and `yaml_cache.py` (mtime-cached YAML + atomic `0o600` JSON writes)—reuse them instead of duplicating file/redaction code.
 - Group related changes, then test, look and deploy once.
 - Start a new chat for an unrelated topic; long chats cost far more than the code does.

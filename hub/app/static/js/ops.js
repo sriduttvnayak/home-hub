@@ -1,4 +1,4 @@
-import { state, $, fmtTimeShort, fmtRelativeAge, fmtUptime } from "./core.js";
+import { state, $, fmtTimeShort, fmtRelativeAge, fmtUptime, escapeHtml } from "./core.js";
 
 /* ---------- Render Winix Smart Filters ---------- */
 function buildFanMeterHtml(d) {
@@ -158,7 +158,7 @@ function renderWinix(data) {
           <div class="winix-name"></div>
           <div class="winix-sub"></div>
         </div>
-        <span class="badge ${aqiCls}">${d.air_quality !== "unknown" ? `AQ: ${d.air_quality}` : modeText}</span>
+        <span class="badge ${aqiCls}">${d.air_quality !== "unknown" ? `AQ: ${escapeHtml(d.air_quality)}` : escapeHtml(modeText)}</span>
       </div>
       <div class="winix-visual-row">
         ${fanHtml}
@@ -172,8 +172,8 @@ function renderWinix(data) {
         <div class="filter-bar-fill ${fillCls}" style="width:${barWidth}"></div>
       </div>
       <div class="winix-meta-row">
-        <span>${hrsText}</span>
-        <span>${rightMetaText}</span>
+        <span>${escapeHtml(hrsText)}</span>
+        <span>${escapeHtml(rightMetaText)}</span>
       </div>
     `;
     card.querySelector(".winix-name").textContent = d.alias || d.name || "Air Purifier";

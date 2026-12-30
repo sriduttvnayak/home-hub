@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Optional
 
-import yaml
+from .yaml_cache import load_yaml_cached
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -123,7 +123,7 @@ class Settings(BaseSettings):
         if not path.exists():
             return []
         try:
-            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            raw = load_yaml_cached(path) or {}
         except Exception:
             return []
         items = raw.get("calendars", []) if isinstance(raw, dict) else []
