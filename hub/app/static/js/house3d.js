@@ -498,7 +498,18 @@ function createHouse(host, onPick) {
       }
       return p.to - p.from > 4 ? [drapes(p, p.side, 2.1)] : [];
     };
-    for (const o of windows) opening(o, (p) => [...glazing(p, 2.5, 6.3, TALL), ...dress(p)], (p) => glazing(p, 1.3, LOW, LOW));
+    const isBathWindow = (p) => {
+      const mid = (p.from + p.to) / 2, step = p.side === "n" || p.side === "w" ? 0.3 : -0.3;
+      const [ix, iy] = p.flat ? [mid, p.at + step] : [p.at + step, mid];
+      return rooms.some(({ kind, rect: [x, y, w, d] }) => kind === "bath" && ix > x && ix < x + w && iy > y && iy < y + d);
+    };
+    for (const o of windows) {
+      opening(
+        o,
+        (p) => (isBathWindow(p) ? glazing(p, 4.7, 6.3, TALL) : [...glazing(p, 2.5, 6.3, TALL), ...dress(p)]),
+        (p) => (isBathWindow(p) ? [stretch(p, 0, LOW), stretch(p, LOW, LOW + 0.05, "trim")] : glazing(p, 1.3, LOW, LOW)),
+      );
+    }
     for (const o of glassDoors) opening(o, (p) => glazing(p, 0.12, 6.7, TALL), (p) => glazing(p, 0.12, LOW, LOW));
     for (const o of doors) opening(o, (p) => entrance(p, p.side), () => []);
 
