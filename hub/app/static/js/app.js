@@ -3,7 +3,7 @@ import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
 import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar, refreshPickup, renderPickup, setPickupDone } from "./family.js";
 import { renderDyson, renderWinix, renderThermostat, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
-import { renderDevices, showOpsSection, toggleHouseLabels } from "./devices.js";
+import { renderDevices, showOpsSection, toggleHouseLabels, toggleHouseAnimate } from "./devices.js";
 import { renderTodos, applyThemes } from "./todo.js";
 import { renderRoutine } from "./routine.js";
 
@@ -257,6 +257,7 @@ function bindEvents() {
   });
 
   $("house-names").addEventListener("click", toggleHouseLabels);
+  if ($("house-animate")) $("house-animate").addEventListener("click", toggleHouseAnimate);
   ["pointerdown", "pointerup", "keydown"].forEach((type) => window.addEventListener(type, () => { touchedAt = Date.now(); }, true));
 
   $("btn-winix-refresh").addEventListener("click", async () => {

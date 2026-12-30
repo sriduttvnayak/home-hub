@@ -83,6 +83,21 @@ function toggleHouseLabels() {
   $("house-info").textContent = shown ? "Drag to turn the house. Tap a label for details." : "Drag to turn the house.";
 }
 
+function updateHouseAnimateButton() {
+  const btn = $("house-animate");
+  if (!btn) return;
+  btn.textContent = state.houseAnimate ? "■ Stop" : "▶ Animate";
+  btn.classList.toggle("active", state.houseAnimate);
+  btn.setAttribute("aria-pressed", String(state.houseAnimate));
+}
+
+/** Animations in the 3D house stay off by default so the iPad GPU idles at zero power once shadows finish. */
+function toggleHouseAnimate() {
+  state.houseAnimate = !state.houseAnimate;
+  updateHouseAnimateButton();
+  if (house && house.setAnimated) house.setAnimated(state.houseAnimate);
+}
+
 /** The 3D view exists only while it is on screen, so its graphics memory is free the rest of the time. */
 async function syncHouse() {
   const awake = () => $("night-overlay").classList.contains("hidden"); // never draw behind the black night screen
@@ -90,6 +105,10 @@ async function syncHouse() {
   if (!wanted()) {
     if (house) house.dispose();
     house = null;
+    if (state.houseAnimate) {
+      state.houseAnimate = false;
+      updateHouseAnimateButton();
+    }
     return;
   }
   if (!house && !opening) {
@@ -103,7 +122,10 @@ async function syncHouse() {
       opening = false;
     }
   }
-  if (house && wanted()) house.show(state.devices.house, state.devices.devices);
+  if (house && wanted()) {
+    if (house.setAnimated) house.setAnimated(state.houseAnimate);
+    house.show(state.devices.house, state.devices.devices);
+  }
 }
 
 /** Ops-Center shows one section at a time: "devices", "house" or "pond". */
@@ -120,4 +142,4 @@ function showOpsSection(section) {
   syncHouse();
 }
 
-export { renderDevices, showOpsSection, syncHouse, toggleHouseLabels };
+export { renderDevices, showOpsSection, syncHouse, toggleHouseLabels, toggleHouseAnimate, updateHouseAnimateButton };

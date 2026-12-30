@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sys
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -18,7 +18,7 @@ from app.calendar_service import (
     _to_local_dt,
 )
 from app.config import CalendarSource
-from app.weather_service import WMO_CODES, _deg_to_cardinal
+from app.weather_service import WMO_CODES, _deg_to_cardinal, _parse_city
 
 PT = ZoneInfo("America/Los_Angeles")
 
@@ -41,6 +41,32 @@ class TestWeatherHelpers(unittest.TestCase):
             self.assertIsInstance(code, int)
             self.assertTrue(meta["label"])
             self.assertIn(meta["icon"], allowed_icons)
+
+    def test_parse_city_hourly_gusts_48h_excludes_past_and_caps_at_48(self) -> None:
+        now = datetime.now(PT).replace(minute=0, second=0, microsecond=0)
+        # 2 past hours (with a 40 mph gust) + 52 upcoming hours
+        times = [(now + timedelta(hours=offset)).strftime("%Y-%m-%dT%H:00") for offset in range(-2, 52)]
+        gusts = [40.0, 38.0] + [10.0 + (i % 20) for i in range(52)]
+        city = _parse_city(
+            {
+                "daily": {"time": [now.strftime("%Y-%m-%d")], "temperature_2m_max": [65], "temperature_2m_min": [50]},
+                "hourly": {
+                    "time": times,
+                    "temperature_2m": [60] * len(times),
+                    "weather_code": [0] * len(times),
+                    "precipitation_probability": [0] * len(times),
+                    "uv_index": [1.0] * len(times),
+                    "wind_speed_10m": [8.0] * len(times),
+                    "wind_gusts_10m": gusts,
+                },
+            },
+            "America/Los_Angeles",
+        )
+        g48 = city["hourly_gusts_48h"]
+        self.assertEqual(len(g48), 48)
+        self.assertEqual(g48[0]["time"], now.strftime("%Y-%m-%dT%H:00"))
+        self.assertEqual(g48[0]["gust"], 10.0)
+        self.assertTrue(all(item["gust"] < 38.0 for item in g48))
 
 
 class TestCalendarHelpers(unittest.TestCase):

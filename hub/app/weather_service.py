@@ -55,7 +55,7 @@ def _deg_to_cardinal(deg: Optional[float]) -> str:
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
-HOURLY_FIELDS = "temperature_2m,weather_code,precipitation_probability,uv_index,wind_speed_10m"
+HOURLY_FIELDS = "temperature_2m,weather_code,precipitation_probability,uv_index,wind_speed_10m,wind_gusts_10m"
 AQI_CATEGORIES = ((50, "Good"), (100, "Moderate"), (150, "Sensitive"), (200, "Unhealthy"), (300, "Very Unhealthy"))
 
 
@@ -147,12 +147,20 @@ def _parse_city(data: Dict[str, Any], tz: str) -> Dict[str, Any]:
             }
         )
 
+    # Next 48 hours of gusts from the current local hour (past hours excluded so old gusts never linger)
+    hourly_gusts_48h = [
+        {"time": h["time"], "gust": _rounded(h.get("wind_gusts_10m"), 1)}
+        for h in hours
+        if h.get("time") and h["time"] >= now_key
+    ][:48]
+
     return {
         "daily": daily,
         "sun_events": sun_events,
         "today_sunrise": _short_time(days[0].get("sunrise"), "%-I:%M%p") if days else None,
         "today_sunset": _short_time(days[0].get("sunset"), "%-I:%M%p") if days else None,
         "hourly_uv_temp": hourly,
+        "hourly_gusts_48h": hourly_gusts_48h,
     }
 
 
@@ -225,6 +233,7 @@ class WeatherService:
         if not cur:
             return None
         city = _parse_city(data, tz)
+        city.pop("hourly_gusts_48h", None)
         for day in city["daily"]:
             for unused in ("uv_max", "wind_max", "gust_max"):  # not requested for this city
                 del day[unused]
@@ -282,6 +291,7 @@ class WeatherService:
         hourly = city["hourly_uv_temp"]
         payload = {
             "location": cfg.weather_location_name,
+            "timezone": tz,
             "lat": lat,
             "lon": lon,
             "units": "°F" if _is_fahrenheit(cfg.weather_units) else "°C",

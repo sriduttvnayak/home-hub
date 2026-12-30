@@ -8,12 +8,12 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 |---|---|
 | `core.js` | Shared `state`, `$`, formatters (`fmtTimeShort`, `fmtEventTimeHtml`, `escapeHtml`, `weatherSvg`), `tickClock`, `switchTab`, `setFamilyView` (sidebar), `setOnlineState` |
 | `weather-chart.js` | SVG hourly Temp/UV/Wind chart, weather-tinted bars, living sky-phase gradient, astronomical moon phase |
-| `around.js` | Windy.com iframe lifecycle (static by default, on-demand Play, unloaded when hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
+| `around.js` | Windy.com iframe lifecycle (shown only when wind gusts exceed 25 mph in next 48h; static by default, on-demand Play, unloaded when calm or hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
 | `pickup.js` | Trash pickup cards on the family calendar, from the private `config/pickup.yaml`: one on pickup day until its hour, and reminders at the top of today. The check button hides a card on every screen (6 s to undo) |
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Lennox thermostat in the top bar (temperature bar, humidity drop), Wyze plug controls, Pond state + inline SVG charts |
 | `devices.js` | Ops-Center: the Home Devices / House / Pond Sensor switch, and the device list grouped by type |
-| `house3d.js` | The 3D house from `config/house.yaml` with placed devices: walls, HDR studio reflections, lighting, camera. Loaded when first opened; averages 84 pictures (~1.4 s) for soft shadows, caches the finished snapshot across tab switches for zero-GPU re-open, and disposes WebGL on exit/Night Mode |
+| `house3d.js` | The 3D house from `config/house.yaml` with placed devices: walls, HDR studio reflections, lighting, camera. Loaded when first opened; averages 84 pictures (~1.4 s) for soft shadows, keeps dog/fish animations off by default (opt-in `▶ Animate` toggle), caches the finished snapshot across tab switches for zero-GPU re-open, and disposes WebGL on exit/Night Mode |
 | `house-shapes.js`, `house-furniture.js` | Procedural surfaces (reused as zero-VRAM bump maps) and rounded shapes; furniture and device models |
 | `house-pet.js` | The dog named by `pet` in `house.yaml`: finds his way around the furniture, walks 2–3 rooms, naps 35–75 s in his bed. Drawn over the finished picture; nothing is drawn while he sleeps |
 | `todo.js`, `todo-page.js` | Family to-do quadrant (`todo.js`) + standalone bootstrap (`todo-page.js`) for `/todo` (zero inline scripts for strict CSP) |
@@ -43,9 +43,9 @@ Load order in `index.html`: `base.css` → `family.css` → `around.css` → `op
 ## Power & Performance Invariants
 
 - **No infinite CSS animations** (`@keyframes` intentionally omitted so iPad ProMotion drops to low idle Hz).
-- **3D house** loads when its tab opens and is removed when it closes or the screen goes black. Device updates change only its labels; the picture is drawn again only if a device is added or moved.
+- **3D house** loads when its tab opens and is removed when it closes or the screen goes black. Pet and pond animations stay off by default (`▶ Animate` opt-in, auto-reset on exit/Night Mode) so re-opens hit the zero-GPU cached snapshot. Device updates change only its labels; the picture is drawn again only if a device is added or moved.
 - **Idle return:** after 5 minutes without a touch (checked once a minute) any page goes back to Home with 3 Days, the lightest page: no map, no 3D, no turning watchlist.
-- **Windy map** never auto-plays (`&play=1` only on clicking `▶ Play`) and is reset to `about:blank` when leaving `Around` or entering Night Mode.
+- **Windy map** is shown only when wind gusts exceed 25 mph in the next 48 hours (past hours excluded), never auto-plays (`&play=1` only on clicking `▶ Play`), and is reset to `about:blank` when calm, leaving `Around`, or entering Night Mode.
 - **3D pictures** request no animation frames at rest, cap at 30 fps, stop when the page is hidden, and stay still with Reduce Motion.
 - **Clock timer** aligns to the top of each minute (60s interval, not 1s).
 - **Cache busting:** Backend serves static assets with `Cache-Control: no-store`; clients auto-reload when WebSocket `boot_id` changes after deploy.

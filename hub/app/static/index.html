@@ -208,9 +208,9 @@
 
     <!-- TAB 2: AROUND (Weather Map, UV/Temp Chart, AQI, 6-Day Forecast, Get Around) -->
     <main id="view-around" class="view" role="tabpanel">
-      <div class="around-grid">
-        <!-- Row 1, Left: Windy Clouds & Wind Map -->
-        <section class="card around-map-card">
+      <div id="around-grid" class="around-grid no-windy-map">
+        <!-- Row 1, Left: Windy Clouds & Wind Map (shown only when gusts > 25 mph in next 48h) -->
+        <section id="around-map-card" class="card around-map-card hidden">
           <div class="card-header">
             <div class="map-head-left">
               <span class="card-title">Clouds &amp; Wind Map</span>
@@ -331,7 +331,10 @@
       <div id="ops-house" class="ops-pane house-pane">
         <section class="card house-card">
           <div id="house-view" class="house-view"></div>
-          <button id="house-names" class="house-names" type="button" aria-pressed="false" aria-controls="house-view">Show labels</button>
+          <div class="house-actions">
+            <button id="house-animate" class="house-names" type="button" aria-pressed="false" aria-controls="house-view">▶ Animate</button>
+            <button id="house-names" class="house-names" type="button" aria-pressed="false" aria-controls="house-view">Show labels</button>
+          </div>
           <div id="house-info" class="house-info" role="status">Drag to turn the house.</div>
         </section>
       </div>

@@ -240,8 +240,8 @@ function createHouse(host, onPick) {
   let home = null, people = null, sides = {}, tags = [], corners = [], reach = 1, turn = 0.65, tilt = 0.59, frame = 0, pause = 0, passes = 0, shape = "", shown = "";
   const look = { depth: { value: one.depthTexture }, size: { value: new THREE.Vector2(1, 1) }, on: { value: 0 } }, petName = document.createElement("span");
   petName.className = "house-device house-pet";
-  let pet = null, petCalled = "", petFrame = 0, petRest = 0, walls = [], stood = "";
-  let fish = null, fishFrame = 0, fishLast = 0;
+  let pet = null, petCalled = "", petAwake = true, petRest = 0, walls = [], stood = "";
+  let fish = null, motionFrame = 0, petLast = 0, fishLast = 0, animated = false;
 
   function drop(part) {
     if (!part) return;
@@ -318,15 +318,15 @@ function createHouse(host, onPick) {
     for (const target of [quick, one, sum]) target.setSize(Math.floor(w * dots), Math.floor(h * dots));
     frameHouse(w, h);
 
-    // Reuse the cached finished render across tab switches: instant sharp display and zero GPU passes until dragged
+    // Reuse the cached finished render across tab switches: instant sharp display and zero GPU passes until dragged or animated
     const hasSnap = Boolean(cachedSnap && cachedSnap.key === snapKey(w, h));
-    if (hasSnap && !grip && !pet && !fish) {
+    if (hasSnap && !grip && !animated) {
       snapImg.src = cachedSnap.url;
       snapImg.style.display = "block";
       placeLabels(w, h);
       return;
     }
-    if (hasSnap && !grip && (pet || fish)) {
+    if (hasSnap && !grip && animated) {
       snapImg.src = cachedSnap.url;
       snapImg.style.display = "block";
     } else {
@@ -368,14 +368,11 @@ function createHouse(host, onPick) {
     renderer.autoClear = true;
     follow();
   }
-  function swim(now) {
-    fishFrame = requestAnimationFrame(swim);
-    if (now - fishLast < 60) return; // ~16 fps is silky smooth for gliding fish and saves GPU power
-    const dt = Math.min(0.12, (now - fishLast) / 1000);
-    fishLast = now;
-    if (!fish || grip || passes < SHARP) return;
-    fish.move(dt);
-    if (passes >= PASSES) compose();
+  function stopMotion() {
+    cancelAnimationFrame(motionFrame);
+    motionFrame = 0;
+    clearTimeout(petRest);
+    petRest = 0;
   }
   function follow() {
     if (!pet) return;
@@ -384,19 +381,77 @@ function createHouse(host, onPick) {
     petName.textContent = pet.asleep() ? `${petCalled} · zzz` : petCalled;
     petName.style.transform = `translate(-50%, -100%) translate(${(((p.x + 1) / 2) * w).toFixed(1)}px, ${(((1 - p.y) / 2) * h).toFixed(1)}px)`;
   }
-  /** The dog's own clock: 30 steps a second while he is up, none during a nap. */
-  let last = 0;
-  function stroll(now) {
-    petFrame = requestAnimationFrame(stroll);
-    if (now - last < 30) return;
-    const dt = Math.min(0.1, (now - last) / 1000);
-    last = now;
-    if (grip || passes < SHARP) return; // he waits until the picture is sharp
-    const nap = pet.move(dt);
-    if (passes >= PASSES) compose(); // before that, every refined picture shows him anyway
-    if (!nap) return;
-    cancelAnimationFrame(petFrame);
-    if (nap < 1e6) petRest = setTimeout(() => { pet.wake(); petFrame = requestAnimationFrame(stroll); }, nap * 1000);
+  /** Single opt-in motion loop: fish (~16 fps) + awake dog (~30 fps), calling compose() at most once per frame. */
+  function tickMotion(now) {
+    motionFrame = 0;
+    if (!animated) return;
+    let movedAny = false;
+    if (fish && now - fishLast >= 60) {
+      const dt = Math.min(0.12, (now - fishLast) / 1000);
+      fishLast = now;
+      if (!grip && passes >= SHARP) {
+        fish.move(dt);
+        movedAny = true;
+      }
+    }
+    if (pet && petAwake && now - petLast >= 30) {
+      const dt = Math.min(0.1, (now - petLast) / 1000);
+      petLast = now;
+      if (!grip && passes >= SHARP) {
+        const nap = pet.move(dt);
+        movedAny = true;
+        if (nap) {
+          petAwake = false;
+          if (nap < 1e6) {
+            clearTimeout(petRest);
+            petRest = setTimeout(() => {
+              petRest = 0;
+              if (!animated || !pet) return;
+              petAwake = true;
+              pet.wake();
+              ensureMotion();
+            }, nap * 1000);
+          }
+        }
+      }
+    }
+    if (movedAny && passes >= PASSES) compose(); // before that, every refined picture shows them anyway
+    if (animated && (fish || (pet && petAwake))) motionFrame = requestAnimationFrame(tickMotion);
+  }
+  function ensureMotion() {
+    if (!animated || motionFrame || (!fish && !(pet && petAwake))) return;
+    petLast = fishLast = typeof performance !== "undefined" ? performance.now() : Date.now();
+    motionFrame = requestAnimationFrame(tickMotion);
+  }
+  function setAnimated(on) {
+    const next = Boolean(on);
+    if (next === animated) return;
+    animated = next;
+    if (!animated) {
+      stopMotion();
+      const w = host.clientWidth, h = host.clientHeight;
+      if (passes >= PASSES && w && h) {
+        compose();
+        try {
+          cachedSnap = { key: snapKey(w, h), url: renderer.domElement.toDataURL("image/png") };
+        } catch {
+          /* ignore canvas export errors in restricted environments */
+        }
+      }
+      return;
+    }
+    if (pet && !petAwake) {
+      clearTimeout(petRest);
+      petRest = 0;
+      petAwake = true;
+      pet.wake();
+    }
+    ensureMotion();
+    if (passes < PASSES) redraw();
+    else {
+      snapImg.style.display = "none";
+      compose();
+    }
   }
 
   function refine() {
@@ -418,15 +473,15 @@ function createHouse(host, onPick) {
     }
     camera.setViewOffset(w, h, ...shift, w, h);
     if (passes >= SHARP && snapImg.style.display !== "none") snapImg.style.display = "none";
+    compose();
     if (passes === PASSES) {
-      room.print(quick, sum, 1);
       try {
         cachedSnap = { key: snapKey(w, h), url: renderer.domElement.toDataURL("image/png") };
       } catch {
         /* ignore canvas export errors in restricted environments */
       }
+      ensureMotion();
     }
-    compose();
     if (passes < PASSES) frame = requestAnimationFrame(refine);
   }
   const redraw = () => {
@@ -830,7 +885,6 @@ function createPondFish(pond, depthUniforms) {
         const warm = new THREE.DirectionalLight("#fff0da", SUN * 0.8);
         warm.position.set(-0.4, 0.8, 0.45);
         pet.scene.add(warm, new THREE.HemisphereLight("#ffffff", "#b59f88", SKY * 0.62));
-        petFrame = requestAnimationFrame(stroll);
       }
       petCalled = house.pet;
       const places = JSON.stringify(spotsTaken);
@@ -839,19 +893,17 @@ function createPondFish(pond, depthUniforms) {
       pet.all.position.set(-middle[0], 0, -middle[1]);
       if (!moved) { pet.move(0); moved = true; }
       labels.append(petName);
+      ensureMotion();
     }
     if (house.pond) {
       if (fish) fish.dispose();
       fish = createPondFish(house.pond, look);
       fish.all.position.set(house.pond.at[0] - middle[0], 0, house.pond.at[1] - middle[1]);
-      cancelAnimationFrame(fishFrame);
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        fishFrame = requestAnimationFrame(swim);
-      }
+      ensureMotion();
     } else if (fish) {
-      cancelAnimationFrame(fishFrame);
       fish.dispose();
       fish = null;
+      if (!pet || !petAwake) stopMotion();
     }
     redraw();
   }
@@ -875,13 +927,12 @@ function createPondFish(pond, depthUniforms) {
 
   return {
     show,
+    setAnimated,
     dispose() {
       cancelAnimationFrame(frame);
       clearTimeout(pause);
-      cancelAnimationFrame(petFrame);
-      clearTimeout(petRest);
+      stopMotion();
       if (pet) pet.dispose();
-      cancelAnimationFrame(fishFrame);
       if (fish) fish.dispose();
       watch.disconnect();
       drop(home);

@@ -24,6 +24,41 @@
   overflow: hidden;
 }
 
+/* Hide Windy map when gusts stay <= 25 mph over the next 48h and spread Row 1 cleanly */
+.around-grid.no-windy-map .around-map-card {
+  display: none;
+}
+
+.around-grid.no-windy-map .around-right-top {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 10px;
+}
+
+.around-grid.no-windy-map .around-forecast-card {
+  order: 1;
+  height: 100%;
+}
+
+.around-grid.no-windy-map .around-top-pair {
+  order: 2;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+.around-grid.no-windy-map .aqi-card,
+.around-grid.no-windy-map .commute-card {
+  min-height: 0;
+}
+
+.around-grid.no-windy-map .aqi-sub-grid {
+  min-width: 165px;
+}
+
 .around-map-card {
   display: flex;
   flex-direction: column;

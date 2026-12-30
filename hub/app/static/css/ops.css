@@ -95,10 +95,17 @@
 
 .house-view.show-labels .house-labels { visibility: visible; }
 
-.house-names {
+.house-actions {
   position: absolute;
   top: 12px;
   right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 2;
+}
+
+.house-names {
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--border);
@@ -109,6 +116,12 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.house-names.active {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.45);
 }
 
 .house-labels > * { position: absolute; top: 0; left: 0; white-space: nowrap; }

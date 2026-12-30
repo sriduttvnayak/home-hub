@@ -1,4 +1,4 @@
-import { ensureWindyMap, unloadWindyMap, maybeRefreshCommuteOnTab, renderAroundWeather, renderCommute } from "./around.js";
+import { ensureWindyMap, unloadWindyMap, syncWindyVisibility, maybeRefreshCommuteOnTab, renderAroundWeather, renderCommute } from "./around.js";
 import { fetchHistory, reportScreen } from "./app.js";
 import { syncHouse } from "./devices.js";
 
@@ -20,6 +20,7 @@ const state = {
   windyPlaying: false,
   windyLoaded: false,
   windyLoadedAt: 0,
+  houseAnimate: false,
   stocksPage: 0,
   pond: null,
   history: [],
@@ -149,8 +150,12 @@ function tickClock() {
     reportScreen();
   }
   if (shouldShowNight && state.windyLoaded) unloadWindyMap();
-  // Bring the map back once the screen is really awake (not for a 15s peek during the night window)
-  if (!shouldShowNight && !inNightWindow && state.activeTab === "around" && !state.windyLoaded) ensureWindyMap();
+  // Bring the map back once the screen is really awake (not for a 15s peek during the night window),
+  // and unload it automatically once a past gusty hour expires
+  if (!shouldShowNight && !inNightWindow && state.activeTab === "around") {
+    if (!state.windyLoaded) ensureWindyMap();
+    else syncWindyVisibility();
+  }
 }
 
 /* ---------- Tab Switching (<150ms instant DOM toggle) ---------- */

@@ -290,6 +290,7 @@ const out = {};
 
 _NODE_MAP = """
 const map = () => (String(els["windy-iframe"].src).includes("windy.com") ? "loaded" : "blank");
+state.weather = { wind_units: "mph", hourly_gusts_48h: [{ time: "2026-07-11T12:00", gust: 28 }] };
 switchTab("around"); tickClock(); out.evening = map();
 at(10, 22, 0); tickClock(); out.nightStart = map();
 at(10, 23, 30); fire(3600000); out.nightHourly = map();
@@ -297,6 +298,59 @@ state.nightPeekUntil = clock + 15000; tickClock(); out.nightPeek = map();
 state.nightPeekUntil = 0;
 at(11, 6, 0); tickClock(); out.morning = map();
 switchTab("family"); tickClock(); out.otherTab = map();
+"""
+
+_NODE_WINDY_GATE = """
+const { isWindyMapNeeded } = await import("./around.js");
+const { renderWeather } = await import("./family.js");
+const status = () => ({
+  map: String(els["windy-iframe"]?.src || "").includes("windy.com") ? "loaded" : "blank",
+  hidden: els["around-map-card"].classList.contains("hidden"),
+  collapsed: els["around-grid"].classList.contains("no-windy-map"),
+});
+const now = new RealDate(2026, 6, 10, 21, 0); // 2026-07-10T21:00
+out.predicates = {
+  empty: isWindyMapNeeded(null, now),
+  pastOnly: isWindyMapNeeded({ wind_units: "mph", daily: [{ gust_max: 35 }], hourly_gusts_48h: [{ time: "2026-07-10T20:00", gust: 35 }, { time: "2026-07-10T21:00", gust: 14 }] }, now),
+  at25: isWindyMapNeeded({ wind_units: "mph", current: { wind: 18, wind_gust: 25 }, hourly_gusts_48h: [{ time: "2026-07-10T22:00", gust: 25 }] }, now),
+  within48h: isWindyMapNeeded({ wind_units: "mph", hourly_gusts_48h: [{ time: "2026-07-12T20:00", gust: 26 }] }, now),
+  beyond48h: isWindyMapNeeded({ wind_units: "mph", hourly_gusts_48h: [{ time: "2026-07-12T21:00", gust: 40 }] }, now),
+  currentOver: isWindyMapNeeded({ wind_units: "mph", current: { wind_gust: 28 }, hourly_gusts_48h: [{ time: "2026-07-10T21:00", gust: 18 }] }, now),
+  kmhUnder: isWindyMapNeeded({ wind_units: "km/h", hourly_gusts_48h: [{ time: "2026-07-11T10:00", gust: 40 }] }, now),
+  kmhOver: isWindyMapNeeded({ wind_units: "km/h", hourly_gusts_48h: [{ time: "2026-07-11T10:00", gust: 41 }] }, now),
+};
+at(10, 14, 0);
+switchTab("around"); tickClock(); out.noWeather = status();
+renderWeather({ wind_units: "mph", current: { wind: 12, wind_gust: 18 }, hourly_gusts_48h: [{ time: "2026-07-10T13:00", gust: 34 }, { time: "2026-07-10T14:00", gust: 20 }, { time: "2026-07-12T14:00", gust: 32 }] });
+out.pastAndBeyond = status();
+renderWeather({ wind_units: "mph", current: { wind: 12, wind_gust: 18 }, hourly_gusts_48h: [{ time: "2026-07-10T14:00", gust: 28 }, { time: "2026-07-10T15:00", gust: 15 }] });
+out.gustyNow = status();
+at(10, 15, 0); tickClock();
+out.afterGustPassed = status();
+"""
+
+_NODE_HOUSE_ANIMATE = """
+(await import("node:fs")).writeFileSync("house3d.js", `export const createHouse = () => {
+  globalThis.animLog = globalThis.animLog || [];
+  return {
+    show() {},
+    setAnimated(on) { globalThis.animLog.push(on); },
+    dispose() { globalThis.animLog.push("dispose"); },
+  };
+};`);
+const { toggleHouseAnimate } = await import("./devices.js");
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+state.devices = { house: { rooms: [], pet: "Dog", pond: { at: [0, 0] } }, devices: [] };
+out.initial = state.houseAnimate;
+switchTab("robops"); tickClock(); await settle();
+out.afterOpen = { state: state.houseAnimate, log: [...(globalThis.animLog || [])] };
+toggleHouseAnimate();
+out.toggledOn = { state: state.houseAnimate, text: els["house-animate"].textContent, active: els["house-animate"].classList.contains("active"), log: [...globalThis.animLog] };
+toggleHouseAnimate();
+out.toggledOff = { state: state.houseAnimate, text: els["house-animate"].textContent, active: els["house-animate"].classList.contains("active"), log: [...globalThis.animLog] };
+toggleHouseAnimate();
+switchTab("family"); tickClock(); await settle();
+out.afterLeave = { state: state.houseAnimate, text: els["house-animate"].textContent, active: els["house-animate"].classList.contains("active"), log: [...globalThis.animLog] };
 """
 
 _NODE_HOUSE = """
@@ -406,6 +460,18 @@ class TestNightHouse(unittest.TestCase):
     def test_house_is_not_drawn_behind_the_night_screen(self) -> None:
         self.assertEqual(_run_frontend(_NODE_HOUSE), {"evening": 1, "night": 0, "nightUpdate": 0, "morning": 1})
 
+    def test_house_animations_default_off_toggle_and_reset_on_exit(self) -> None:
+        self.assertEqual(
+            _run_frontend(_NODE_HOUSE_ANIMATE),
+            {
+                "initial": False,
+                "afterOpen": {"state": False, "log": [False]},
+                "toggledOn": {"state": True, "text": "■ Stop", "active": True, "log": [False, True]},
+                "toggledOff": {"state": False, "text": "▶ Animate", "active": False, "log": [False, True, False]},
+                "afterLeave": {"state": False, "text": "▶ Animate", "active": False, "log": [False, True, False, True, "dispose"]},
+            },
+        )
+
 
 class TestBlackScreen(unittest.TestCase):
     def test_only_a_lit_dashboard_counts(self) -> None:
@@ -509,6 +575,30 @@ class TestNightWindyMap(unittest.TestCase):
             _run_frontend(_NODE_MAP),
             {"evening": "loaded", "nightStart": "blank", "nightHourly": "blank", "nightPeek": "blank",
              "morning": "loaded", "otherTab": "blank"},
+        )
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_windy_map_shows_only_when_gusts_exceed_25_mph_in_next_48h(self) -> None:
+        hidden = {"map": "blank", "hidden": True, "collapsed": True}
+        shown = {"map": "loaded", "hidden": False, "collapsed": False}
+        self.assertEqual(
+            _run_frontend(_NODE_WINDY_GATE),
+            {
+                "predicates": {
+                    "empty": False,
+                    "pastOnly": False,
+                    "at25": False,
+                    "within48h": True,
+                    "beyond48h": False,
+                    "currentOver": True,
+                    "kmhUnder": False,
+                    "kmhOver": True,
+                },
+                "noWeather": hidden,
+                "pastAndBeyond": hidden,
+                "gustyNow": shown,
+                "afterGustPassed": hidden,
+            },
         )
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")

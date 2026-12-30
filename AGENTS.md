@@ -31,6 +31,7 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 
 - **Tests on a Mac (no Docker, prints failures only):** `./scripts/test-mac.sh` for all, or `./scripts/test-mac.sh test_routine test_todos`
 - **Deploy and check (tests, deploy, tests on the Pi, health; ~7 lines of output):** `./scripts/deploy-and-check.sh svnayak@piger.local`
+- **"TDC" shortcut:** Whenever the user says `TDC`, run the test suite (`./scripts/test-mac.sh` with `node` on `PATH`), deploy and verify on the Pi (`./scripts/deploy-and-check.sh svnayak@piger.local`), and commit the changes to `main` (without pushing unless asked).
 - **Preview the page:** `.venv/bin/python scripts/preview.py` (run in the background), then `http://localhost:8765/`
 - **See routine pictures:** `/pictures?ids=m-milk,b-story&at=0,0.4,0.7` on the preview; one screenshot covers looks, motion and drawing cost
 - **Check three.js and the 3D files for vulnerabilities (also weekly in GitHub Actions):** `python3 scripts/check-3d-security.py`

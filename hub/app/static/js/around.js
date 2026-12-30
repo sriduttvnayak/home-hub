@@ -13,6 +13,55 @@ async function maybeRefreshCommuteOnTab() {
 
 /* ---------- Around Tab: Windy Map, UV/Temp Chart, AQI, 6-Day Forecast, Get Around ---------- */
 const WINDY_REFRESH_MS = 6 * 60 * 60 * 1000; // Refresh Windy map data only every 6 hours
+const WINDY_MIN_GUST_MPH = 25; // Show Windy radar only when wind gusts exceed 25 mph in the next 48 hours
+const WINDY_HORIZON_MS = 48 * 60 * 60 * 1000;
+const KMH_PER_MPH = 1.60934;
+
+function hourKeyInTz(d, tz) {
+  if (tz) {
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: tz,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          hourCycle: "h23",
+        }).formatToParts(d).map((p) => [p.type, p.value]),
+      );
+      return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:00`;
+    } catch {
+      /* fall back to local clock */
+    }
+  }
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+}
+
+function isWindyMapNeeded(weather, now = new Date()) {
+  if (!weather) return false;
+  const toMph = (v) => {
+    if (v == null || Number.isNaN(Number(v))) return 0;
+    return weather.wind_units === "km/h" ? Number(v) / KMH_PER_MPH : Number(v);
+  };
+  if (toMph(weather.current && weather.current.wind_gust) > WINDY_MIN_GUST_MPH) return true;
+  const hours = weather.hourly_gusts_48h || [];
+  if (!hours.length) return false;
+  const nowKey = hourKeyInTz(now, weather.timezone);
+  const endKey = hourKeyInTz(new Date(now.getTime() + WINDY_HORIZON_MS), weather.timezone);
+  return hours.some((h) => h && h.time >= nowKey && h.time < endKey && toMph(h.gust) > WINDY_MIN_GUST_MPH);
+}
+
+function syncWindyVisibility(weather = state.weather) {
+  const needed = isWindyMapNeeded(weather);
+  const card = $("around-map-card");
+  const grid = $("around-grid");
+  if (card) card.classList.toggle("hidden", !needed);
+  if (grid) grid.classList.toggle("no-windy-map", !needed);
+  if (!needed && state.windyLoaded) unloadWindyMap();
+  return needed;
+}
 
 function updateWindyPlayButton() {
   const btn = $("btn-windy-play");
@@ -31,6 +80,7 @@ function unloadWindyMap() {
 }
 
 function ensureWindyMap(forceReload = false) {
+  if (!syncWindyVisibility(state.weather)) return;
   const iframe = $("windy-iframe");
   if (!iframe) return;
   const isStale = Date.now() - state.windyLoadedAt >= WINDY_REFRESH_MS;
@@ -60,6 +110,15 @@ function ensureWindyMap(forceReload = false) {
 
 function renderAroundWeather(data) {
   if (!data) return;
+  const windyNeeded = syncWindyVisibility(data);
+  if (windyNeeded && state.activeTab === "around" && !state.windyLoaded) {
+    const nightEl = $("night-overlay");
+    const awake = !nightEl || nightEl.classList.contains("hidden");
+    const hour = new Date().getHours();
+    const { night_start_hour: startH, night_end_hour: endH } = state.kiosk;
+    const inNightWindow = startH > endH ? (hour >= startH || hour < endH) : (hour >= startH && hour < endH);
+    if (awake && !inNightWindow) ensureWindyMap();
+  }
   const loc = data.location || "My City";
   if ($("around-wx-loc")) $("around-wx-loc").textContent = loc;
   if ($("around-uv-title")) $("around-uv-title").textContent = loc;
@@ -266,6 +325,6 @@ function renderCommute(data) {
 }
 
 export {
-  maybeRefreshCommuteOnTab, updateWindyPlayButton, unloadWindyMap,
+  maybeRefreshCommuteOnTab, isWindyMapNeeded, syncWindyVisibility, updateWindyPlayButton, unloadWindyMap,
   ensureWindyMap, renderAroundWeather, commuteTileTheme, renderCommute,
 };

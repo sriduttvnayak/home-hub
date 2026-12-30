@@ -75,6 +75,11 @@ class TestFrontendContracts(unittest.TestCase):
         around_js = (STATIC_DIR / "js/around.js").read_text(encoding="utf-8")
         self.assertIn('iframe.src = "about:blank"', around_js)
         self.assertIn("state.windyPlaying", around_js)
+        self.assertIn("WINDY_MIN_GUST_MPH = 25", around_js)
+
+        house_js = (STATIC_DIR / "js/house3d.js").read_text(encoding="utf-8")
+        self.assertIn("animated = false", house_js)
+        self.assertIn("function setAnimated(", house_js)
 
         ops_js = (STATIC_DIR / "js/ops.js").read_text(encoding="utf-8")
         for lbl in ('"LO"', '"ME"', '"HI"', "Key Expired", "expiring_soon"):
