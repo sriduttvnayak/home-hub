@@ -29,6 +29,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 | `lan_device.py` | Finds the Dyson and Shark again by MAC when the router changes their address |
 | `devices_service.py` | Everything on the home Wi-Fi by MAC (`LAN_ROUTER`), with your names and the rooms of the 3D house from `config/house.yaml`, with internet/router uptime, Google speaker names and Wyze on/off; no new logins |
 | `routine_service.py` | Morning and bedtime picture steps and which are done today (`GET /api/routine`, `PATCH /api/routine/{step} {done}`) |
+| `pickup_service.py` | Trash pickup cards: the schedule in `config/pickup.yaml` (gitignored; no file, no cards) and which were checked off, by date (`GET /api/pickup`, `PATCH /api/pickup/{day} {done}`); drawn by `static/js/pickup.js` |
 | `todo_service.py` | Family to-dos in `hub.db` (owners from `TODO_OWNERS`); shown on the Today and Tasks views and the phone page `/todo` |
 | `wyze_service.py` | Wyze Smart Plug toggle for iPad Pro 40%–70% battery cycling |
 

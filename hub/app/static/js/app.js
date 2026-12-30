@@ -1,7 +1,7 @@
 import { state, $, fmtUptime, tickClock, switchTab, setFamilyView, isMemberOpen, setOnlineState } from "./core.js";
 import { renderUvTempChart } from "./weather-chart.js";
 import { ensureWindyMap, maybeRefreshCommuteOnTab, renderCommute } from "./around.js";
-import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar } from "./family.js";
+import { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar, refreshPickup, renderPickup, setPickupDone } from "./family.js";
 import { renderDyson, renderWinix, renderThermostat, renderPlug, renderPondState, renderAllCharts } from "./ops.js";
 import { renderDevices, showOpsSection, toggleHouseLabels } from "./devices.js";
 import { renderTodos, applyThemes } from "./todo.js";
@@ -107,7 +107,7 @@ function renderFamilyTodos(data) {
 async function initialLoad() {
   await fetchHealth();
   try {
-    const [calRes, weatherRes, winixRes, dysonRes, lennoxRes, devicesRes, stocksRes, commuteRes, plugRes, pondRes, todoRes, routineRes] = await Promise.all([
+    const [calRes, weatherRes, winixRes, dysonRes, lennoxRes, devicesRes, stocksRes, commuteRes, plugRes, pondRes, todoRes, routineRes, pickupRes] = await Promise.all([
       fetch("/api/calendar"),
       fetch("/api/weather"),
       fetch("/api/winix"),
@@ -120,7 +120,9 @@ async function initialLoad() {
       fetch("/api/pond/state"),
       fetch("/api/todos"),
       fetch("/api/routine"),
+      fetch("/api/pickup"),
     ]);
+    if (pickupRes.ok) renderPickup(await pickupRes.json());
     if (calRes.ok) renderCalendar(await calRes.json());
     if (weatherRes.ok) renderWeather(await weatherRes.json());
     if (dysonRes.ok) state.dyson = await dysonRes.json();
@@ -159,6 +161,7 @@ function connectWebSocket() {
     try {
       const msg = JSON.parse(evt.data);
       if (msg.type === "snapshot" && msg.data) {
+        renderPickup(msg.data.pickup);
         renderCalendar(msg.data.calendar);
         renderWeather(msg.data.weather);
         if (msg.data.dyson) state.dyson = msg.data.dyson;
@@ -173,6 +176,8 @@ function connectWebSocket() {
         renderRoutine($("member-view"), msg.data.routine);
       } else if (msg.type === "calendar_update") {
         renderCalendar(msg.data);
+      } else if (msg.type === "pickup_update") {
+        renderPickup(msg.data);
       } else if (msg.type === "weather_update") {
         renderWeather(msg.data);
       } else if (msg.type === "winix_update") {
@@ -350,6 +355,11 @@ function bindEvents() {
     }
   });
 
+  $("calendar-board").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-pickup]");
+    if (button) setPickupDone(button.dataset.pickup, Boolean(button.dataset.done));
+  });
+
   document.querySelectorAll("[data-range]").forEach((b) => {
     b.addEventListener("click", () => {
       state.historyHours = Number(b.dataset.range);
@@ -440,6 +450,7 @@ setTimeout(() => {
   setInterval(tickClock, 60000);
 }, msToNextMinute);
 setInterval(() => {
+  if (isAwake()) refreshPickup();
   if (isAwake()) ["todo-board", "member-tasks"].forEach((id) => applyThemes($(id)));
   // Every minute while awake, every 10 min behind the black night screen
   if (isAwake() || Date.now() - lastHealthAt >= 10 * 60 * 1000) fetchHealth();

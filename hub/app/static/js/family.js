@@ -1,5 +1,6 @@
 import { state, $, fmtTimeShort, fmtEventTimeHtml, localDateKey, weatherSvg, escapeHtml, showTodoBoard } from "./core.js";
 import { renderAroundWeather } from "./around.js";
+import { pickupHtml } from "./pickup.js";
 
 /* ---------- Render Weather ---------- */
 function renderWeather(data) {
@@ -211,6 +212,48 @@ function leaveByHtml(leave, startIso) {
   return `<div class="event-leave">Leave by ${fmtEventTimeHtml(leave.iso)} <span class="event-leave-drive">· ${drive}</span></div>`;
 }
 
+/* Called every minute, so reminders arrive, and the pickup card leaves, on time */
+let shownPickup = "";
+const pickup = { done: [], undo: null, failed: null };
+const UNDO_MS = 6000;
+const pickupFor = (day) => pickupHtml(day, new Date(), localDateKey(day), pickup);
+function refreshPickup() {
+  if (state.calendar && pickupFor(new Date()) !== shownPickup) renderCalendar(state.calendar);
+}
+
+/* The schedule, and the days checked off on this screen or another one */
+function renderPickup(data) {
+  if (!data) return;
+  Object.assign(pickup, data);
+  if (state.calendar) renderCalendar(state.calendar);
+}
+
+/* Hides a card at once and leaves an Undo for a few seconds; the card comes back if the hub can't save it */
+async function setPickupDone(key, done) {
+  const without = pickup.done.filter((d) => d !== key);
+  Object.assign(pickup, { undo: done ? key : null, failed: null });
+  renderPickup({ done: done ? [...without, key] : without });
+  try {
+    const res = await fetch(`/api/pickup/${key}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ done }),
+    });
+    if (!res.ok) throw new Error("not saved");
+  } catch {
+    Object.assign(pickup, { undo: null, failed: done ? key : null });
+    renderPickup({ done: done ? without : [...without, key] });
+    return;
+  }
+  if (done) {
+    setTimeout(() => {
+      if (pickup.undo !== key) return;
+      pickup.undo = null;
+      renderCalendar(state.calendar);
+    }, UNDO_MS);
+  }
+}
+
 /* ---------- Render Family Calendar ---------- */
 function renderCalendar(data) {
   if (!data) return;
@@ -264,7 +307,8 @@ function renderCalendar(data) {
     if (state.selectedPerson === "ALL") return true;
     return (ev.owners || []).some((o) => o.name === state.selectedPerson);
   });
-  renderDays(board, events, numDays);
+  renderDays(board, events, numDays, true);
+  shownPickup = pickupFor(new Date());
   renderMemberCalendar();
 }
 
@@ -284,8 +328,8 @@ function renderMemberCalendar() {
   renderDays($("member-calendar"), (state.calendar.events || []).filter((ev) => isAbout(ev, state.memberName)), 5);
 }
 
-/* One column per day, starting today */
-function renderDays(board, events, numDays) {
+/* One column per day, starting today; the family board also shows trash pickup */
+function renderDays(board, events, numDays, withPickup = false) {
   board.innerHTML = "";
   const today = new Date();
   today.setHours(12, 0, 0, 0);
@@ -344,6 +388,7 @@ function renderDays(board, events, numDays) {
         </div>
         ${wxHtml}
       </div>
+      ${withPickup ? pickupFor(d) : ""}
       <div class="day-events"></div>
     `;
 
@@ -404,4 +449,4 @@ function renderDays(board, events, numDays) {
   }
 }
 
-export { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar };
+export { renderWeather, renderStocks, renderWatchlistPage, renderCalendar, renderMemberCalendar, refreshPickup, renderPickup, setPickupDone };

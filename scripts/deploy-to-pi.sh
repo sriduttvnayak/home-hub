@@ -27,6 +27,7 @@ rsync -avz --delete \
   --exclude 'config/commute.yaml' \
   --exclude 'config/stocks.yaml' \
   --exclude 'config/house.yaml' \
+  --exclude 'config/pickup.yaml' \
   --exclude 'config/logos/' \
   --exclude 'data/' \
   --exclude '.venv/' \

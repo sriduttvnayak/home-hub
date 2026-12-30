@@ -37,7 +37,7 @@ jobs:
 
       - name: Guard against accidentally committed private configs
         run: |
-          for f in .env config/calendars.yaml config/commute.yaml config/stocks.yaml config/house.yaml; do
+          for f in .env config/calendars.yaml config/commute.yaml config/stocks.yaml config/house.yaml config/pickup.yaml; do
             if [ -f "$f" ]; then
               echo "ERROR: Private config file committed: $f"
               exit 1

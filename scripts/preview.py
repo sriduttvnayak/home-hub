@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "hub"))
 
 from app.config import Settings  # noqa: E402
 from app.db import HubDatabase  # noqa: E402
+from app.pickup_service import PickupService  # noqa: E402
 from app.routine_service import RoutineService  # noqa: E402
 from app.todo_service import TodoService  # noqa: E402
 
@@ -62,6 +63,7 @@ class Preview(SimpleHTTPRequestHandler):
     hub = ""
     todos: TodoService
     routine: RoutineService
+    pickup: PickupService
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT / "hub/app"), **kwargs)
@@ -86,7 +88,7 @@ class Preview(SimpleHTTPRequestHandler):
         if path == "/static/js/core.js":  # keep the black night screen away
             code = (ROOT / "hub/app/static/js/core.js").read_text(encoding="utf-8")
             return self.reply(code.replace("night_start_hour: 22, night_end_hour: 6", "night_start_hour: 3, night_end_hour: 3").encode(), "text/javascript")
-        local = {"/api/routine": self.routine.get_today, "/api/todos": self.todos.get_all, "/api/calendar": sample_calendar}
+        local = {"/api/pickup": self.pickup.get_state, "/api/routine": self.routine.get_today, "/api/todos": self.todos.get_all, "/api/calendar": sample_calendar}
         if path in local:
             return self.reply(json.dumps(local[path]()).encode())
         if path.startswith("/api"):
@@ -114,6 +116,9 @@ class Preview(SimpleHTTPRequestHandler):
                 return self.reply(json.dumps({"result": refusal}).encode(), status=429 if refusal == "wait" else 403)
             self.routine.set_done(last, body["done"])
             return self.reply(b'{"result": "ok"}')
+        if kind == "pickup":
+            ok = self.pickup.set_done(last, body["done"])
+            return self.reply(b"{}", status=200 if ok else 404)
         if kind != "todos":  # never switch or refresh anything real from here
             return self.reply(b'{"result": "failed", "message": "Not available in the preview"}', status=503)
         if self.command == "POST":
@@ -133,10 +138,12 @@ def main() -> None:
     parser.add_argument("--hub", default="", help="address of a running hub to read live data from")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        settings = Settings(_env_file=None, todo_owners=",".join(OWNERS), todo_princess_owner="Kid", routine_parent_pin="1234")
+        settings = Settings(_env_file=None, todo_owners=",".join(OWNERS), todo_princess_owner="Kid", routine_parent_pin="1234",
+                            pickup_file=str(ROOT / "config/pickup.example.yaml"))
         db = HubDatabase(f"{tmp}/preview.db")
         people = [{"name": n, "color": c} for n, c in zip(OWNERS, ("#facc15", "#c084fc", "#f472b6", "#34d399"))]
         Preview.hub, Preview.routine = args.hub.rstrip("/"), RoutineService(settings, db)
+        Preview.pickup = PickupService(settings, db)
         Preview.todos = TodoService(settings, db, lambda: people)
         for owner, title in (("Member A", "Call the plumber"), ("Member B", "Order groceries"), ("Kid", "Draw a picture"), ("Family", "Water the plants")):
             Preview.todos.add(owner, title)

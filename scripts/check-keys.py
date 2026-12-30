@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-BAD_FILE = re.compile(r"(^|/)(\.env|id_(rsa|dsa|ecdsa|ed25519)|(winix_auth|wyze_session|lennox_login)\.json)$|(^|/)(private_keys|data)/|(^|/)config/(logos/|(calendars|commute|stocks|house)\.yaml$)|\.(pem|key|p12|pfx|jks|keystore|ppk)$", re.I)
+BAD_FILE = re.compile(r"(^|/)(\.env|id_(rsa|dsa|ecdsa|ed25519)|(winix_auth|wyze_session|lennox_login)\.json)$|(^|/)(private_keys|data)/|(^|/)config/(logos/|(calendars|commute|stocks|house|pickup)\.yaml$)|\.(pem|key|p12|pfx|jks|keystore|ppk)$", re.I)
 SKIP = ("hub/app/static/vendor/",)  # minified three.js, checked by check-3d-security.py
 RULES = {
     "a private key or certificate": re.compile(r"-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)"),

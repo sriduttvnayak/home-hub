@@ -65,7 +65,7 @@ class TestSystemAndE2E(unittest.TestCase):
         for key in (
             "calendar", "weather", "winix",
             "dyson", "shark", "lennox", "devices", "stocks", "commute", "plug", "pond",
-            "todos", "routine",
+            "todos", "routine", "pickup",
         ):
             self.assertIn(key, data, f"Missing key in WS snapshot data: {key}")
 

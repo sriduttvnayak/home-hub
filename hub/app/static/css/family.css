@@ -456,6 +456,106 @@
   padding: 20px 6px;
 }
 
+.pickup-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 10px 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(37, 99, 235, 0.16);
+}
+
+.pickup-card > svg {
+  flex: none;
+  width: 54px;
+  height: 40px;
+}
+
+.pickup-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.pickup-text {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.pickup-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.pickup-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.pickup-check svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* Five narrow columns: the words go under the picture and the button */
+.calendar-board:not(.three-day, .today-only) .pickup-card {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.calendar-board:not(.three-day, .today-only) .pickup-words {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.pickup-card.is-done {
+  justify-content: space-between;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.pickup-undo {
+  min-width: 64px;
+  min-height: 44px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pickup-card.is-nudge .pickup-check {
+  color: #fbbf24;
+}
+
+.pickup-card.is-nudge {
+  background: rgba(251, 191, 36, 0.16);
+  box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.55);
+}
+
+.pickup-card.is-nudge > svg {
+  width: 72px;
+  height: 54px;
+}
+
+.pickup-card.is-nudge .pickup-title {
+  font-size: 17px;
+  color: #fbbf24;
+}
+
 .event-card {
   position: relative;
   padding: 11px 12px 11px 15px;

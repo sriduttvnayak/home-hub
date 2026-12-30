@@ -28,6 +28,7 @@ from .mqtt_worker import MQTTWorker, TOPIC_HEALTH, TOPIC_TELEMETRY
 from .pi_metrics import read_pi_metrics as _read_pi_metrics
 from .safe_errors import safe_error
 from .sim_publisher import build_sim_payloads, generate_seed_series
+from .pickup_service import PickupService
 from .routine_service import RoutineService
 from .shark_service import SharkService
 from .lennox_service import LennoxService
@@ -130,6 +131,7 @@ def _own_devices() -> Dict[str, Dict[str, Any]]:
 devices_service = DevicesService(settings, wyze_service.list_devices, _own_devices)
 todo_service = TodoService(settings, db, lambda: calendar_service.get_cached().get("people") or [])
 routine_service = RoutineService(settings, db)
+pickup_service = PickupService(settings, db)
 mqtt_worker = MQTTWorker(settings, db, ws_manager.broadcast)
 
 
@@ -483,6 +485,10 @@ class TodoUpdate(BaseModel):
     done: bool
 
 
+class PickupUpdate(BaseModel):
+    done: bool
+
+
 class RoutineUpdate(BaseModel):
     done: bool
     pin: str = ""
@@ -535,6 +541,20 @@ async def api_routine_update(step: str, req: RoutineUpdate) -> Any:
     data = await asyncio.to_thread(routine_service.get_today)
     await ws_manager.broadcast({"type": "routine_update", "data": data})
     return {"result": "ok", "routine": data}
+
+
+@app.get("/api/pickup")
+async def api_pickup() -> Dict[str, Any]:
+    return await asyncio.to_thread(pickup_service.get_state)
+
+
+@app.patch("/api/pickup/{day}")
+async def api_pickup_update(day: str, req: PickupUpdate) -> Any:
+    if not await asyncio.to_thread(pickup_service.set_done, day, req.done):
+        return JSONResponse({"result": "failed", "message": "Not an upcoming day"}, status_code=404)
+    data = await asyncio.to_thread(pickup_service.get_state)
+    await ws_manager.broadcast({"type": "pickup_update", "data": data})
+    return {"result": "ok", "pickup": data}
 
 
 @app.get("/api/calendar")
@@ -758,6 +778,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                     "plug": wyze_service.get_cached(),
                     "todos": await asyncio.to_thread(todo_service.get_all),
                     "routine": await asyncio.to_thread(routine_service.get_today),
+                    "pickup": await asyncio.to_thread(pickup_service.get_state),
                     "pond": db.get_latest_pond_state(settings.pond_stale_minutes),
                 },
             }

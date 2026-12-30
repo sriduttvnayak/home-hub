@@ -1,0 +1,13 @@
+# Copy to config/pickup.yaml (gitignored) for trash pickup cards on the family calendar. Without that file there are none.
+# Changes show after a page reload; the hub does not need a restart. Days: mon tue wed thu fri sat sun. Hours: 0 to 23.
+
+pickup:                # a card in that day's column until the pickup hour
+  day: wed
+  hour: 9
+  title: "Trash & recycling"
+
+nudges:                # reminders at the top of today's column, from from_hour to the end of the day (0 = all day)
+  - day: tue
+    from_hour: 16
+    title: "Bins out tonight"
+    text: "Pickup is tomorrow morning"

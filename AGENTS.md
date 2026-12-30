@@ -8,11 +8,12 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 - `hub/app/static/` — Zero-CDN iPad Pro PWA (native ES modules + split CSS) → see [`hub/app/static/README.md`](hub/app/static/README.md)
 - `config/*.example.yaml` — Public config templates (live `*.yaml` and `config/logos/` are gitignored)
 - `scripts/` — test, preview and deploy commands (below), plus one-off tools: `pi-harden.sh`, `check-winix.sh`, `dyson-otp-setup.sh`, `sim-pond.sh`, `check-3d-security.py`
-- `tests/` — 17 files; run only the ones for your slice while editing:
+- `tests/` — 18 files; run only the ones for your slice while editing:
 
 | Changing | Run |
 |---|---|
 | Routine chart, 3D pictures | `test_routine` |
+| Trash pickup cards | `test_pickup test_usability_accessibility` |
 | To-dos, storybook themes | `test_todos` |
 | Page markup, app wiring, accessibility | `test_frontend_contracts test_usability_accessibility test_e2e_system` |
 | Calendar, weather, event weather, leave-by times | `test_weather_calendar_unit test_event_weather test_leave_times test_freshness_regression test_regression` |
@@ -37,7 +38,7 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 
 ## Rules & Invariants
 
-- **Privacy & Security:** Never commit `.env`, `data/`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/house.yaml`, `config/logos/`, `hub/app/private_keys/`, or runtime auth/session JSON files. `scripts/check-keys.py` enforces this before commit and in CI. Keep strict CSP (`script-src 'self'`, zero inline `<script>` tags), always log/return upstream errors via `safe_error(exc)`, and write secret/session files via `yaml_cache.write_private_json()` (`0o600` atomic).
+- **Privacy & Security:** Never commit `.env`, `data/`, `config/calendars.yaml`, `config/commute.yaml`, `config/stocks.yaml`, `config/house.yaml`, `config/pickup.yaml`, `config/logos/`, `hub/app/private_keys/`, or runtime auth/session JSON files. `scripts/check-keys.py` enforces this before commit and in CI. Keep strict CSP (`script-src 'self'`, zero inline `<script>` tags), always log/return upstream errors via `safe_error(exc)`, and write secret/session files via `yaml_cache.write_private_json()` (`0o600` atomic).
 - **Zero CDN / Zero build step:** Keep frontend as native ES modules + plain CSS served directly by FastAPI.
 - **iPad power budget:** No infinite CSS animations, no auto-playing Windy iframe (`play=1`), unload Windy when hidden, minute-aligned clock tick, 75s WS pings behind the black screen, skip hidden Around SVG redraws, and reuse cached 3D snapshots (`house3d.js` `cachedSnap`, `routine3d.js` `restCache`) while disposing WebGL on exit/Night Mode.
 - **Pi 5 power & SD-card budget:** Cloud and device loops pause during Night Mode (10 PM–6 AM), behind the black screen, or with zero WebSocket clients. Use `yaml_cache.load_yaml_cached()` for YAML configs (mtime-cached, no repeated disk reads). Commute uses on-demand refresh (15m TTL), 7d OSRM cache, and per-route `live_traffic_schedule` (manual refresh forces live with 60s cooldown).

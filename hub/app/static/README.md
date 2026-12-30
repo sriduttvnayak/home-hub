@@ -10,6 +10,7 @@ Zero-CDN, zero-build dashboard using native ES modules and domain-split styleshe
 | `weather-chart.js` | SVG hourly Temp/UV/Wind chart, weather-tinted bars, living sky-phase gradient, astronomical moon phase |
 | `around.js` | Windy.com iframe lifecycle (static by default, on-demand Play, unloaded when hidden), AQI, 6-day forecast, secondary city, Get Around tiles |
 | `family.js` | Topbar weather strip, Markets/Stocks cards + watchlist pagination, multi-person Family calendar board |
+| `pickup.js` | Trash pickup cards on the family calendar, from the private `config/pickup.yaml`: one on pickup day until its hour, and reminders at the top of today. The check button hides a card on every screen (6 s to undo) |
 | `ops.js` | Winix + Dyson purifier cards (static fan icon + `OFF`/`SLP`/`LO`/`ME`/`HI`/`MAX`), Lennox thermostat in the top bar (temperature bar, humidity drop), Wyze plug controls, Pond state + inline SVG charts |
 | `devices.js` | Ops-Center: the Home Devices / House / Pond Sensor switch, and the device list grouped by type |
 | `house3d.js` | The 3D house from `config/house.yaml` with placed devices: walls, HDR studio reflections, lighting, camera. Loaded when first opened; averages 84 pictures (~1.4 s) for soft shadows, caches the finished snapshot across tab switches for zero-GPU re-open, and disposes WebGL on exit/Night Mode |

@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     commute_file: str = "/config/commute.yaml"
     stocks_file: str = "/config/stocks.yaml"
     house_file: str = "/config/house.yaml"
+    pickup_file: str = "/config/pickup.yaml"
     logos_dir: str = "/config/logos"
     tomtom_api_key: str = ""       # Optional: free TomTom Routing API live traffic (2,500 req/day)
     google_maps_api_key: str = ""  # Optional: Google Maps Distance Matrix live traffic (falls back to free OSRM)
