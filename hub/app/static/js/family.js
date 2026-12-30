@@ -81,6 +81,18 @@ function buildTickerTile(t) {
   return el;
 }
 
+const isMarketLive = (data) =>
+  Boolean(data && data.market_state === "Open" && ((data.pinned || []).length || (data.watchlist || []).length));
+
+function syncMarketsRail() {
+  const isTodayMode = state.calMode === "today";
+  const showRail = !isTodayMode && isMarketLive(state.stocks);
+  const railMarketsCard = $("rail-markets-card");
+  const layout = $("family-layout");
+  if (railMarketsCard) railMarketsCard.classList.toggle("hidden", !showRail);
+  if (layout) layout.classList.toggle("no-markets-rail", !isTodayMode && !showRail);
+}
+
 function renderStocks(data) {
   if (!data) return;
   state.stocks = data;
@@ -148,6 +160,7 @@ function renderStocks(data) {
     });
   }
 
+  syncMarketsRail();
   renderWatchlistPage();
 }
 
@@ -231,7 +244,6 @@ function renderCalendar(data) {
   const board = $("calendar-board");
   const layout = $("family-layout");
   const marketsCard = $("today-markets-card");
-  const railMarketsCard = $("rail-markets-card");
   const isTodayMode = state.calMode === "today";
   const isThreeDay = state.calMode === "3day";
   const numDays = isTodayMode ? 1 : isThreeDay ? 3 : 5;
@@ -240,7 +252,7 @@ function renderCalendar(data) {
   if (layout) layout.classList.toggle("is-today-mode", isTodayMode);
   showTodoBoard();
   if (marketsCard) marketsCard.classList.toggle("hidden", !isTodayMode);
-  if (railMarketsCard) railMarketsCard.classList.toggle("hidden", isTodayMode);
+  syncMarketsRail();
   const events = (data.events || []).filter((ev) => {
     if (state.selectedPerson === "ALL") return true;
     return (ev.owners || []).some((o) => o.name === state.selectedPerson);

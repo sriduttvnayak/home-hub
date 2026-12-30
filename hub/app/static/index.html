@@ -155,7 +155,7 @@
         </div>
       </div>
 
-      <div id="family-layout" class="family-layout">
+      <div id="family-layout" class="family-layout no-markets-rail">
         <section id="calendar-board" class="calendar-board" aria-label="Family Schedule"></section>
 
         <!-- Family to-do quadrant (Today view, or the whole page from Tasks in the sidebar) -->
@@ -189,8 +189,8 @@
             <div id="stocks-watchlist-grid" class="stocks-grid stocks-grid-3"></div>
           </div>
 
-          <!-- Compact Markets Card (5 Days and 3 Days) -->
-          <div id="rail-markets-card" class="card rail-card clickable" role="button" tabindex="0" title="Tap for full Today Markets view">
+          <!-- Compact Markets Card (5 Days and 3 Days, shown only while market data is live) -->
+          <div id="rail-markets-card" class="card rail-card clickable hidden" role="button" tabindex="0" title="Tap for full Today Markets view">
             <div class="card-header">
               <span class="card-title">Markets</span>
               <span id="rail-market-state" class="badge badge-muted">Closed</span>

@@ -13,6 +13,15 @@
   overflow: hidden;
 }
 
+/* Collapse the right rail in 3-Day / 5-Day view whenever market data is not live */
+.family-layout.no-markets-rail {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.family-layout.no-markets-rail .family-rail {
+  display: none;
+}
+
 /* Today: schedule | to-do quadrant | markets */
 .family-layout.is-today-mode {
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.2fr) minmax(0, 1fr);
