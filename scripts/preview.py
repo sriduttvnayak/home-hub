@@ -51,6 +51,9 @@ def sample_calendar() -> dict:
         event(1, 0, 24, "Family trip", "New York, NY", True, PEOPLE), event(2, 10, 1, "Client meeting", "221 Sample St"),
         event(1, 15, 1, "Kid's swim class", "5 Pool Ln"), event(3, 10, 2, "Birthday party with Kid", "9 Elm St", owners=PEOPLE),
     ]
+    for ev, minutes, live in ((events[1], 22, True), (events[3], 14, True), (events[4], 18, False)):
+        leave = datetime.fromisoformat(ev["start_iso"]) - timedelta(minutes=minutes)
+        ev["leave_by"] = {"iso": (leave - timedelta(minutes=leave.minute % 5)).isoformat(), "drive_min": minutes, "live_traffic": live}
     return {"demo_mode": False, "stale_cache": False, "synced_at_utc": datetime.utcnow().isoformat() + "Z", "people": PEOPLE,
             "events": events, "errors": [], "source_count": 2}
 

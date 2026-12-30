@@ -8,14 +8,14 @@ Lightweight index for coding agents. Read only the colocated doc for the slice y
 - `hub/app/static/` — Zero-CDN iPad Pro PWA (native ES modules + split CSS) → see [`hub/app/static/README.md`](hub/app/static/README.md)
 - `config/*.example.yaml` — Public config templates (live `*.yaml` and `config/logos/` are gitignored)
 - `scripts/` — test, preview and deploy commands (below), plus one-off tools: `pi-harden.sh`, `check-winix.sh`, `dyson-otp-setup.sh`, `sim-pond.sh`, `check-3d-security.py`
-- `tests/` — 16 files; run only the ones for your slice while editing:
+- `tests/` — 17 files; run only the ones for your slice while editing:
 
 | Changing | Run |
 |---|---|
 | Routine chart, 3D pictures | `test_routine` |
 | To-dos, storybook themes | `test_todos` |
 | Page markup, app wiring, accessibility | `test_frontend_contracts test_usability_accessibility test_e2e_system` |
-| Calendar, weather, event weather | `test_weather_calendar_unit test_event_weather test_freshness_regression test_regression` |
+| Calendar, weather, event weather, leave-by times | `test_weather_calendar_unit test_event_weather test_leave_times test_freshness_regression test_regression` |
 | Commute | `test_commute_unit test_freshness_regression test_reliability_failover test_regression` |
 | Stocks, Winix, Dyson | `test_air_and_stocks_unit test_freshness_regression test_reliability_failover` |
 | Wyze plug, keys, API health | `test_api_expiry_unit test_data_safety_regression` |

@@ -14,8 +14,10 @@ import httpx
 import recurring_ical_events
 from icalendar import Calendar
 
+from .commute_service import CommuteService
 from .config import CalendarSource, Settings
 from .event_weather import EventWeather
+from .leave_times import LeaveTimes
 from .safe_errors import redact_urls, safe_error
 
 logger = logging.getLogger("hub.calendar")
@@ -232,10 +234,11 @@ def _demo_calendar_payload(tz: ZoneInfo) -> Dict[str, Any]:
 class CalendarService:
     """Fetches, merges, deduplicates, and caches Google + Apple iCloud calendars."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, commute: Optional[CommuteService] = None) -> None:
         self.settings = settings
         self.tz = ZoneInfo(settings.timezone)
         self.event_weather = EventWeather(settings)
+        self.leave_times = LeaveTimes(settings, commute) if commute else None
         self.cache_file = Path(settings.cache_dir) / "calendar_cache.json"
         self.cache_file.parent.mkdir(parents=True, exist_ok=True)
         # Last good events per feed, so one failing feed doesn't blank that person's calendar
@@ -333,6 +336,8 @@ class CalendarService:
         self._source_events = source_events
         deduped = _deduplicate_events(raw_events)
         await self.event_weather.annotate(deduped)
+        if self.leave_times:
+            await self.leave_times.annotate(deduped)
         payload = {
             "demo_mode": False,
             "stale_cache": used_cached_feed,

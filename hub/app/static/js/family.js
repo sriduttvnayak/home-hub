@@ -204,6 +204,13 @@ function eventWeatherHtml(wx) {
   return `<span class="event-wx" title="${escapeHtml(wx.label)}">(${weatherSvg(wx.icon)}${parts.join(" · ")})</span>`;
 }
 
+/* When to set off from home; the server only sends it for upcoming events with an address */
+function leaveByHtml(leave, startIso) {
+  if (!leave || new Date(startIso) <= new Date()) return "";
+  const drive = `${leave.drive_min} min ${leave.live_traffic ? "drive" : "without traffic"}`;
+  return `<div class="event-leave">Leave by ${fmtEventTimeHtml(leave.iso)} <span class="event-leave-drive">· ${drive}</span></div>`;
+}
+
 /* ---------- Render Family Calendar ---------- */
 function renderCalendar(data) {
   if (!data) return;
@@ -384,6 +391,7 @@ function renderDays(board, events, numDays) {
               <div class="event-owners">${ownersHtml}</div>
             </div>
             <div class="event-title"></div>
+            ${leaveByHtml(ev.leave_by, ev.start_iso)}
             ${ev.location ? `<div class="event-loc"></div>` : ""}
           `;
           card.querySelector(".event-title").textContent = ev.title;

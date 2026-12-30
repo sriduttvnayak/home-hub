@@ -93,14 +93,14 @@ class ConnectionManager:
 
 ws_manager = ConnectionManager()
 db = HubDatabase(settings.db_path)
-calendar_service = CalendarService(settings)
+commute_service = CommuteService(settings)
+calendar_service = CalendarService(settings, commute_service)
 weather_service = WeatherService(settings)
 winix_service = WinixService(settings)
 dyson_service = DysonService(settings)
 shark_service = SharkService(settings)
 lennox_service = LennoxService(settings)
 stocks_service = StocksService(settings)
-commute_service = CommuteService(settings)
 wyze_service = WyzePlugService(settings)
 
 

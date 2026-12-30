@@ -259,7 +259,9 @@ class CommuteService:
         origin: Dict[str, Any],
         dest: Dict[str, Any],
         api_key: str,
+        arrive_at: Optional[datetime] = None,
     ) -> Optional[Dict[str, Any]]:
+        """Drive time leaving now, or arriving at `arrive_at` (which must carry a time zone)."""
         url = TOMTOM_URL.format(
             olat=origin["lat"],
             olon=origin["lon"],
@@ -272,7 +274,7 @@ class CommuteService:
                 "traffic": "true",
                 "travelMode": "car",
                 "routeType": "fastest",
-                "departAt": "now",
+                **({"arriveAt": arrive_at.isoformat(timespec="seconds")} if arrive_at else {"departAt": "now"}),
                 "key": api_key,
             },
         )

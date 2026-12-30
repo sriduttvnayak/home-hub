@@ -18,6 +18,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 | `sim_publisher.py` | Deterministic `SIM` payloads for testing without hardware |
 | `calendar_service.py` | Multi-person Google/iCloud `.ics` + CalDAV aggregator with cross-calendar deduplication |
 | `event_weather.py` | Destination weather during calendar events 3+ miles from home (a temperature range only if it varies by more than 5°F; rain above 20% and UV above 3 within an hour of the event); sends only the city, never the street address or title |
+| `leave_times.py` | "Leave by" times on calendar events with a street address (or named like a `commute.yaml` destination): TomTom address lookup + drive from home arriving at the start time, rounded down to 5 min. Sends only the street address, never the title. Needs `commute.yaml` and `TOMTOM_API_KEY` |
 | `weather_service.py` | Open-Meteo primary + optional secondary city, AQI, sunrise/sunset, hourly Temp/UV/Wind/weather code |
 | `commute_service.py` | TomTom → Google → OSRM routing with per-route `live_traffic_schedule`, US federal holidays, `exclude_days`, 7d OSRM cache, 15m tab TTL, 60s manual cooldown |
 | `stocks_service.py` | Market quotes with US market-hours/holiday/early-close state machine |
@@ -42,6 +43,7 @@ Public contracts and non-obvious gotchas for the FastAPI + MQTT backend.
 - **Plug switching (`POST /api/plug/on|off`):** returns `result` (`ok`/`failed`) and `message`; failures also use HTTP 502 (Wyze) or 503 (not configured). Shortcuts must check `result`, because they ignore the HTTP status.
 - **To-dos (`/api/todos`):** `POST {owner, title}`, `PATCH /{id} {done}`, `DELETE /{id}`; replies carry `result` and `message`. Finished items show until local midnight and stay in the database.
 - **Commute refresh (`POST /api/commute/refresh`):** `?source=tab` respects TTL and per-route schedules; `?source=manual` passes `force_live=True` with a 60s debounce.
+- **Leave-by checks (`leave_times.py`):** run inside the calendar refresh, so only while a dashboard is showing. Each event in the next 5 days is checked once a day, then once an hour on its own day until it is time to leave. Failed checks and manual calendar refreshes follow the same limits; addresses are looked up once and cached. Without traffic data it falls back to OSRM and the card says "without traffic".
 - **SIM vs real pond data:** SIM rows are hidden from state and charts while real hardware has reported in the last 7 days (`include_sim=true` on `/api/pond/history` still returns them).
 - **Canonical MQTT topics:**
   - `pond/telemetry` (QoS 1, retained): `ts_utc`, `device_id`, `sim_mode`, `metrics.{ph,tds_ppm,turbidity_ntu,water_temp_c}`, `alert_state`, `sensor_fault_flags`
