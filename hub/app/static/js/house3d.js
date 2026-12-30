@@ -729,7 +729,26 @@ function createPondFish(pond, depthUniforms) {
     { ...makeSwimmer("minnow", 0.052, 2.4, false), phase: 3.55, speed: 0.33, rx: hw * 0.54, rz: hl * 0.68, wig: 10.4, y: -0.225, dir: -1, ox: 0.14, oz: 0.16 },
   ];
 
-  const all = placed(swimmers.map((s) => s.holder), pond.at[0], pond.at[1], pond.turn || 0);
+  // Animated waterfall drops and expanding splash ripples (driven in the same ~16 fps pass as the fish)
+  const wLx = -(pond.width || 5.6) * 0.26, wLz = -(pond.length || 15) * 0.39;
+  const drops = Array.from({ length: 7 }, (_, i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.11 + (i % 3) * 0.03, 10, 8), depthMat(i % 2 ? "foam" : "waterfall"));
+    m.scale.set(1.2, 0.7, 1.8);
+    return { mesh: m, phase: i / 7, jitter: ((i * 37) % 10 - 4.5) * 0.035 };
+  });
+  const ripples = [0, 0.5].map((phase) => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 24), depthMat("foam"));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(wLx + 0.48, -0.18, wLz + 0.48);
+    return { mesh: m, phase };
+  });
+
+  const all = placed(
+    [...swimmers.map((s) => s.holder), ...drops.map((d) => d.mesh), ...ripples.map((r) => r.mesh)],
+    pond.at[0],
+    pond.at[1],
+    pond.turn || 0,
+  );
   fScene.add(all);
 
   let elapsed = 0;
@@ -748,6 +767,20 @@ function createPondFish(pond, depthUniforms) {
       s.holder.position.set(x1, s.y, z1);
       s.holder.rotation.y = Math.atan2(x2 - x1, z2 - z1) + Math.sin(elapsed * s.wig + s.phase) * (s.tail ? 0.05 : 0.08);
       if (s.tail) s.tail.rotation.y = Math.sin(elapsed * s.wig + s.phase) * 0.42;
+    }
+    for (const d of drops) {
+      const p = (elapsed * 1.15 + d.phase) % 1; // falls from spillway (y=1.18) down into splash pool (y=-0.18)
+      const x = wLx - 0.16 + p * 0.64 + d.jitter;
+      const z = wLz - 0.16 + p * 0.64 - d.jitter;
+      const y = 1.18 - p * p * 1.36;
+      d.mesh.position.set(x, y, z);
+      const sc = 0.75 + Math.sin(p * Math.PI) * 0.45;
+      d.mesh.scale.set(1.2 * sc, 0.75 * sc, 1.8 * sc);
+    }
+    for (const r of ripples) {
+      const p = (elapsed * 0.65 + r.phase) % 1;
+      r.mesh.scale.setScalar(0.6 + p * 1.5);
+      r.mesh.position.y = -0.18 + (1 - p) * 0.015;
     }
   }
   move(0);
